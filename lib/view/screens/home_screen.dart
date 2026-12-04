@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:guitartuner/view/screens/tuner_screen/guitar_tuner_view.dart';
 import 'package:guitartuner/view/screens/metronome_screen/metronome_view.dart';
+import 'package:guitartuner/view/screens/scale_screen/scale_visualizer_view.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -183,6 +184,47 @@ class HomeScreen extends StatelessWidget {
                           ),
                           child: const Text(
                             'Metronome',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+
+                      // Scale Visualizer Button
+                      SizedBox(
+                        width: 200,
+                        height: 60,
+                        child: ElevatedButton(
+                          onPressed: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) =>
+                                    const ScaleVisualizerScreen(),
+                              ),
+                            );
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.white.withValues(
+                              alpha: 0.1,
+                            ),
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(15),
+                              side: BorderSide(
+                                color: Colors.white.withValues(alpha: 0.2),
+                                width: 1.5,
+                              ),
+                            ),
+                            elevation: 5,
+                            shadowColor: Colors.black.withValues(alpha: 0.3),
+                          ),
+                          child: const Text(
+                            'Scale Visualizer',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 16,
