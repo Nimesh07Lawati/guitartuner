@@ -1,12 +1,22 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+
+import 'package:flutter/foundation.dart';
 import 'package:guitartuner/utils/audio_service.dart';
 
 class MetronomeController extends ChangeNotifier {
   int bpm = 120;
   int timeSignature = 4;
-  int currentBeat = 0;
   bool isPlaying = false;
+
+  /// Which beat of the bar is sounding, 1-based, or 0 when nothing is.
+  ///
+  /// Deliberately a notifier of its own instead of part of this object's
+  /// [notifyListeners] state, because it is the one value that changes on
+  /// every beat. Folding it in rebuilt the entire screen several times a
+  /// second — app bar, BPM card, time-signature dropdown and all — on the
+  /// same isolate as the scheduler, which made the beats it was announcing
+  /// late. Only the widgets that actually show the beat listen to this.
+  final ValueNotifier<int> currentBeat = ValueNotifier(0);
 
   final MetronomeAudioService _audioService = MetronomeAudioService();
 
@@ -63,22 +73,20 @@ class MetronomeController extends ChangeNotifier {
 
   void _playScheduledBeat() {
     final isFirstBeat = _scheduledBeat % timeSignature == 0;
-    currentBeat = (_scheduledBeat % timeSignature) + 1;
+    currentBeat.value = (_scheduledBeat % timeSignature) + 1;
 
     if (isFirstBeat) {
       _audioService.playFirstBeat();
     } else {
       _audioService.playFollowUpBeat();
     }
-
-    notifyListeners();
   }
 
   void start() {
     if (!isAudioLoaded || isPlaying) return;
 
     isPlaying = true;
-    currentBeat = 0;
+    currentBeat.value = 0;
     _scheduledBeat = 0;
 
     _clock.reset();
@@ -105,7 +113,7 @@ class MetronomeController extends ChangeNotifier {
     _clock.stop();
     _clock.reset();
 
-    currentBeat = 0;
+    currentBeat.value = 0;
 
     _audioService.stopAll();
 
@@ -131,8 +139,11 @@ class MetronomeController extends ChangeNotifier {
     }
   }
 
-  void disposeController() {
+  @override
+  void dispose() {
     _schedulerTimer?.cancel();
+    currentBeat.dispose();
     _audioService.dispose();
+    super.dispose();
   }
 }
