@@ -46,17 +46,26 @@ class BeatGrid {
 
     if (nextBeat > now) return 0;
 
-    // A stall put us a whole beat or more behind. Skip the slots that have
-    // already gone rather than sounding them back to back as a burst of
-    // catch-up clicks, and keep counting them towards the bar so the accent
-    // stays put.
+    // A whole beat or more behind: this is a stall, not ordinary lateness.
+    // Sounding the slots in between would be a burst of catch-up clicks, so
+    // they are abandoned and the grid is re-anchored to this moment, which
+    // makes the next gap a full interval instead of the remainder of a slot
+    // that has already gone.
+    //
+    // Re-anchoring shifts the grid's phase for good, and that is the
+    // intended trade: nothing can hear absolute phase, but a gap shorter
+    // than the interval is audible as the tempo lurching.
+    //
+    // The bar count moves on by however many whole beats of real time the
+    // stall swallowed, so the accent stays with elapsed time rather than
+    // sliding to wherever the interruption happened to end.
     final behind = now - nextBeat;
-    final skipped = behind.inMicroseconds ~/ interval.inMicroseconds + 1;
+    final dropped = behind.inMicroseconds ~/ interval.inMicroseconds + 1;
 
-    beatsSounded += skipped;
-    nextBeat += interval * skipped;
+    beatsSounded += dropped;
+    nextBeat = now + interval;
 
-    return skipped;
+    return dropped;
   }
 
   /// Changes the tempo, moving the pending beat to one *new* interval after
@@ -66,6 +75,9 @@ class BeatGrid {
     nextBeat = nextBeat - interval + newInterval;
     interval = newInterval;
   }
+
+  /// Makes the next beat a downbeat, without touching its timing.
+  void restartBar() => beatsSounded = 0;
 
   void reset() {
     nextBeat = Duration.zero;
@@ -199,10 +211,19 @@ class MetronomeController extends ChangeNotifier {
   }
 
   void setTimeSignature(int value) {
-    if (value > 0 && value <= 16) {
-      timeSignature = value;
-      notifyListeners();
-    }
+    if (value < 1 || value > 16 || value == timeSignature) return;
+
+    timeSignature = value;
+
+    // Start a fresh bar. The accent is placed by the beat count's remainder
+    // against the time signature, so carrying the old count over drops the
+    // downbeat somewhere arbitrary in the new bar: switching 4/4 to 3/4
+    // mid-play used to put the emphasis on beat 2 or 3 until the two counts
+    // happened to realign.
+    _grid.restartBar();
+    if (!isPlaying) currentBeat.value = 0;
+
+    notifyListeners();
   }
 
   @override
