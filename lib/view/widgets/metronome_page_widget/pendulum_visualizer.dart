@@ -1,8 +1,18 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 class PendulumVisualizer extends StatefulWidget {
   final int beats;
-  final int currentBeat;
+
+  /// The sounding beat, 1-based, or 0 when nothing is.
+  ///
+  /// A listenable rather than a plain value so a beat rebuilds only the beat
+  /// indicators and the caption below them. It used to arrive as an `int`,
+  /// which meant every beat rebuilt this whole widget and the screen around
+  /// it — on the same isolate as the scheduler that was trying to sound the
+  /// next one on time.
+  final ValueListenable<int> currentBeat;
+
   final bool isPlaying;
   final Duration beatInterval;
 
@@ -43,20 +53,21 @@ class _PendulumVisualizerState extends State<PendulumVisualizer>
     _swingAnimation = Tween<double>(begin: -0.3, end: 0.3).animate(
       CurvedAnimation(parent: _swingController, curve: Curves.easeInOut),
     );
+
+    widget.currentBeat.addListener(_onBeat);
   }
 
   @override
   void didUpdateWidget(PendulumVisualizer oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    if (widget.beatInterval != oldWidget.beatInterval) {
-      _swingController.duration = _swingDurationFor(widget.beatInterval);
+    if (widget.currentBeat != oldWidget.currentBeat) {
+      oldWidget.currentBeat.removeListener(_onBeat);
+      widget.currentBeat.addListener(_onBeat);
     }
 
-    // Trigger swing animation on beat change
-    if (widget.currentBeat != oldWidget.currentBeat && widget.isPlaying) {
-      _swingController.reset();
-      _swingController.forward();
+    if (widget.beatInterval != oldWidget.beatInterval) {
+      _swingController.duration = _swingDurationFor(widget.beatInterval);
     }
 
     // Stop animation when not playing
@@ -67,8 +78,22 @@ class _PendulumVisualizerState extends State<PendulumVisualizer>
 
   @override
   void dispose() {
+    widget.currentBeat.removeListener(_onBeat);
     _swingController.dispose();
     super.dispose();
+  }
+
+  /// Swings the pendulum on each beat.
+  ///
+  /// Not conditioned on `widget.isPlaying`: the first beat is sounded from
+  /// inside the controller's `start()`, before the rebuild that sets
+  /// isPlaying has run, and a beat never arrives while stopped anyway.
+  void _onBeat() {
+    if (widget.currentBeat.value == 0) return;
+
+    _swingController
+      ..reset()
+      ..forward();
   }
 
   @override
@@ -83,121 +108,91 @@ class _PendulumVisualizerState extends State<PendulumVisualizer>
             color: const Color(0xFF1E1E1E),
             borderRadius: BorderRadius.circular(25),
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: List.generate(widget.beats, (i) {
-              final beat = i + 1;
-              final active = beat == widget.currentBeat && widget.isPlaying;
-
-              return AnimatedContainer(
-                duration: const Duration(milliseconds: 100),
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: active
-                      ? (beat == 1 ? Colors.green : const Color(0xFFF27121))
-                      : Colors.white24,
-                  shape: BoxShape.circle,
-                  border: active
-                      ? null
-                      : Border.all(color: Colors.white38, width: 1),
-                  boxShadow: active
-                      ? [
-                          BoxShadow(
-                            color:
-                                (beat == 1
-                                        ? Colors.green
-                                        : const Color(0xFFF27121))
-                                    .withValues(alpha: 0.5),
-                            blurRadius: 10,
-                            spreadRadius: 2,
-                          ),
-                        ]
-                      : null,
-                ),
-                child: Center(
-                  child: Text(
-                    '$beat',
-                    style: TextStyle(
-                      color: active ? Colors.black : Colors.white,
-                      fontWeight: active ? FontWeight.bold : FontWeight.normal,
-                      fontSize: 16,
-                    ),
-                  ),
-                ),
-              );
-            }),
+          child: ValueListenableBuilder<int>(
+            valueListenable: widget.currentBeat,
+            builder: (context, currentBeat, _) => Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: List.generate(
+                widget.beats,
+                (i) => _indicator(i + 1, currentBeat),
+              ),
+            ),
           ),
         ),
 
         const SizedBox(height: 40),
 
-        // Animated Pendulum
-        SizedBox(
-          height: 180,
-          child: AnimatedBuilder(
-            animation: _swingAnimation,
-            builder: (context, child) {
-              return Transform.rotate(
-                angle: widget.isPlaying ? _swingAnimation.value : 0,
-                child: Stack(
-                  alignment: Alignment.topCenter,
-                  children: [
-                    // Pendulum string
-                    Container(
-                      width: 4,
-                      height: 140,
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [
-                            Color(0xFF8A2387),
-                            Color(0xFFF27121),
-                            Color(0xFFE94057),
-                          ],
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                        ),
-                        borderRadius: BorderRadius.circular(2),
+        // Animated Pendulum. The boundary keeps its per-frame repaints off
+        // the indicators above and the caption below, which do not move
+        // while it swings.
+        RepaintBoundary(
+          child: SizedBox(
+            height: 180,
+            child: AnimatedBuilder(
+              animation: _swingAnimation,
+              builder: (context, child) {
+                return Transform.rotate(
+                  angle: widget.isPlaying ? _swingAnimation.value : 0,
+                  child: child,
+                );
+              },
+              child: Stack(
+                alignment: Alignment.topCenter,
+                children: [
+                  // Pendulum string
+                  Container(
+                    width: 4,
+                    height: 140,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [
+                          Color(0xFF8A2387),
+                          Color(0xFFF27121),
+                          Color(0xFFE94057),
+                        ],
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
                       ),
+                      borderRadius: BorderRadius.circular(2),
                     ),
+                  ),
 
-                    // Pendulum weight
-                    Positioned(
-                      top: 130,
-                      child: Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          gradient: const RadialGradient(
-                            colors: [Color(0xFFF27121), Color(0xFF8A2387)],
-                          ),
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(
-                                0xFFF27121,
-                              ).withValues(alpha: 0.3),
-                              blurRadius: 15,
-                              spreadRadius: 2,
-                            ),
-                          ],
+                  // Pendulum weight
+                  Positioned(
+                    top: 130,
+                    child: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        gradient: const RadialGradient(
+                          colors: [Color(0xFFF27121), Color(0xFF8A2387)],
                         ),
-                        child: Center(
-                          child: Container(
-                            width: 15,
-                            height: 15,
-                            decoration: const BoxDecoration(
-                              color: Colors.white,
-                              shape: BoxShape.circle,
-                            ),
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(
+                              0xFFF27121,
+                            ).withValues(alpha: 0.3),
+                            blurRadius: 15,
+                            spreadRadius: 2,
+                          ),
+                        ],
+                      ),
+                      child: Center(
+                        child: Container(
+                          width: 15,
+                          height: 15,
+                          decoration: const BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
                           ),
                         ),
                       ),
                     ),
-                  ],
-                ),
-              );
-            },
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
 
@@ -221,28 +216,69 @@ class _PendulumVisualizerState extends State<PendulumVisualizer>
               color: const Color(0xFF1E1E1E),
               borderRadius: BorderRadius.circular(20),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: widget.currentBeat == 1
-                        ? Colors.green
-                        : const Color(0xFFF27121),
-                    shape: BoxShape.circle,
+            child: ValueListenableBuilder<int>(
+              valueListenable: widget.currentBeat,
+              builder: (context, currentBeat, _) => Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: currentBeat == 1
+                          ? Colors.green
+                          : const Color(0xFFF27121),
+                      shape: BoxShape.circle,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  'Beat ${widget.currentBeat} of ${widget.beats}',
-                  style: const TextStyle(color: Colors.white70, fontSize: 14),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  Text(
+                    'Beat $currentBeat of ${widget.beats}',
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 14,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
       ],
+    );
+  }
+
+  Widget _indicator(int beat, int currentBeat) {
+    final active = beat == currentBeat && widget.isPlaying;
+    final colour = beat == 1 ? Colors.green : const Color(0xFFF27121);
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 100),
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(
+        color: active ? colour : Colors.white24,
+        shape: BoxShape.circle,
+        border: active ? null : Border.all(color: Colors.white38, width: 1),
+        boxShadow: active
+            ? [
+                BoxShadow(
+                  color: colour.withValues(alpha: 0.5),
+                  blurRadius: 10,
+                  spreadRadius: 2,
+                ),
+              ]
+            : null,
+      ),
+      child: Center(
+        child: Text(
+          '$beat',
+          style: TextStyle(
+            color: active ? Colors.black : Colors.white,
+            fontWeight: active ? FontWeight.bold : FontWeight.normal,
+            fontSize: 16,
+          ),
+        ),
+      ),
     );
   }
 }
