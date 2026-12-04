@@ -105,22 +105,29 @@ void main() {
       for (final mode in TuningMode.allModes) {
         final targets = mode.strings.map((s) => s.frequency).toList();
 
-        for (final s in mode.strings) {
-          final closest =
-              AudioPitchHelper.findClosestFrequency(s.frequency, targets);
+        for (var i = 0; i < mode.strings.length; i++) {
+          final s = mode.strings[i];
+          final match = AudioPitchHelper.matchPitch(s.frequency, targets)!;
+
           expect(
-            closest,
-            s.frequency,
+            match.index,
+            i,
             reason: '${mode.name}: ${s.name} should match itself',
+          );
+          expect(match.cents, closeTo(0, 0.1));
+          expect(
+            match.harmonicCorrected,
+            isFalse,
+            reason: 'an exact target needs no correction',
           );
         }
       }
     });
 
     test('no tuning has duplicate targets', () {
-      // findClosestFrequency returns a frequency and the controller maps it
-      // back with indexWhere, so two strings sharing a frequency would make
-      // the higher one unreachable.
+      // Two strings sharing a target would make them indistinguishable to
+      // auto-detect: whichever one the player is on, the same index comes
+      // back, so the readout can name the wrong string.
       for (final mode in TuningMode.allModes) {
         final freqs = mode.strings.map((s) => s.frequency).toList();
         expect(

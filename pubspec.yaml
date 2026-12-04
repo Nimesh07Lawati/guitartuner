@@ -16,7 +16,6 @@ dependencies:
   cupertino_icons: ^1.0.8
   syncfusion_flutter_gauges: ^31.1.19
   flutter_audio_capture: ^1.1.11        
-  pitch_detector_dart: ^0.0.7 
   permission_handler: ^11.0.1
   audioplayers: ^5.2.1
 
