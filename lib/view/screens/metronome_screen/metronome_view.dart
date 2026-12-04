@@ -10,8 +10,7 @@ class MetronomeScreen extends StatefulWidget {
   State<MetronomeScreen> createState() => _MetronomeScreenState();
 }
 
-class _MetronomeScreenState extends State<MetronomeScreen>
-    with TickerProviderStateMixin {
+class _MetronomeScreenState extends State<MetronomeScreen> {
   late MetronomeController controller;
 
   @override
@@ -22,7 +21,7 @@ class _MetronomeScreenState extends State<MetronomeScreen>
 
   @override
   void dispose() {
-    controller.disposeController();
+    controller.dispose();
     super.dispose();
   }
 
