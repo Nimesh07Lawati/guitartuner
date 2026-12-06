@@ -1,12 +1,32 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:guitartuner/models/note_name.dart';
-import 'package:guitartuner/models/scale_mode.dart';
+import 'package:guitartuner/models/scale_family.dart';
 import 'package:guitartuner/models/tuning_mode.dart';
 import 'package:guitartuner/view/screens/scale_screen/scale_visualizer_controller.dart';
 import 'package:guitartuner/view/screens/scale_screen/scale_visualizer_view.dart';
 import 'package:guitartuner/view/widgets/scale_page_widget/fretboard_geometry.dart';
 import 'package:guitartuner/view/widgets/scale_page_widget/fretboard_view.dart';
+
+/// A phone, so the layout under test is one that has to fit.
+void usePhone(WidgetTester tester) {
+  tester.view.physicalSize = const Size(1080, 2340);
+  tester.view.devicePixelRatio = 3.0;
+  addTearDown(tester.view.reset);
+}
+
+Future<void> openScreen(WidgetTester tester) async {
+  await tester.pumpWidget(const MaterialApp(home: ScaleVisualizerScreen()));
+  await tester.pumpAndSettle();
+}
+
+Future<void> tapLabel(WidgetTester tester, String label) async {
+  final finder = find.text(label).first;
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
 
 void main() {
   group('controller', () {
@@ -14,6 +34,7 @@ void main() {
       final controller = ScaleVisualizerController();
 
       expect(controller.scale.name, 'C Ionian');
+      expect(controller.family, ScaleFamily.major);
       expect(controller.shapeIndex, 0);
       expect(controller.selectedDegrees, {0});
       expect(controller.shapes.length, 7);
@@ -30,7 +51,7 @@ void main() {
       expect(controller.scale.name, 'G Ionian');
       expect(controller.notes, isNot(same(before)));
 
-      controller.selectMode(ScaleMode.mixolydian);
+      controller.selectMode(ScaleMode(ScaleFamily.major, 4));
       expect(controller.scale.name, 'G Mixolydian');
       expect(controller.scale.spelling, 'G A B C D E F');
 
@@ -124,7 +145,7 @@ void main() {
       controller.selectNote(controller.shape!.notes.first);
       expect(controller.selectedNote, isNotNull);
 
-      controller.selectMode(ScaleMode.phrygian);
+      controller.selectMode(ScaleMode(ScaleFamily.major, 2));
       expect(controller.selectedNote, isNull);
 
       controller.dispose();
@@ -141,65 +162,148 @@ void main() {
     });
   });
 
-  group('screen', () {
-    testWidgets('renders the neck and the controls', (tester) async {
-      tester.view.physicalSize = const Size(1080, 2340);
-      tester.view.devicePixelRatio = 3.0;
-      addTearDown(tester.view.reset);
+  group('switching scale', () {
+    test('a new scale lands on its parent mode and its own positions', () {
+      final controller = ScaleVisualizerController();
+      controller.selectFamily(ScaleFamily.pentatonic);
 
-      await tester.pumpWidget(
-        const MaterialApp(home: ScaleVisualizerScreen()),
+      expect(controller.scale.name, 'C Major Pentatonic');
+      expect(controller.scale.spelling, 'C D E G A');
+      expect(controller.shapes.length, 5, reason: 'five boxes, not seven');
+      expect(controller.shapes.first.notes.length, 12,
+          reason: 'two notes a string');
+
+      controller.dispose();
+    });
+
+    test('the highlight carries across by interval, not by position', () {
+      // Degrees 0, 2 and 4 are the triad of a seven-note scale but the root,
+      // third and sixth of a five-note one. What the player asked to see was
+      // the triad, so the triad is what they keep.
+      final controller = ScaleVisualizerController();
+      controller.showTriad();
+      expect(controller.selectedDegrees, {0, 2, 4});
+
+      controller.selectFamily(ScaleFamily.pentatonic);
+      controller.selectMode(ScaleMode(ScaleFamily.pentatonic, 4));
+
+      expect(controller.scale.name, 'C Minor Pentatonic');
+      expect(
+        controller.selectedDegrees.map(controller.scale.labelAt).toList(),
+        ['R', 'b3', '5'],
       );
-      await tester.pumpAndSettle();
 
-      expect(find.text('Scale Visualizer'), findsOneWidget);
+      controller.dispose();
+    });
+
+    test('a highlight the new scale has no note for falls back to the root',
+        () {
+      final controller = ScaleVisualizerController();
+      // The 7th of C major; the major pentatonic has no seventh at all.
+      controller.selectDegrees({6});
+
+      controller.selectFamily(ScaleFamily.pentatonic);
+      expect(controller.selectedDegrees, {0});
+
+      controller.dispose();
+    });
+
+    test('a position beyond the new scale clamps instead of vanishing', () {
+      final controller = ScaleVisualizerController();
+      controller.selectShape(6); // the seventh shape
+
+      controller.selectFamily(ScaleFamily.pentatonic);
+      expect(controller.shapeIndex, 4, reason: 'clamped to the last box');
+      expect(controller.shape, isNotNull);
+
+      controller.dispose();
+    });
+  });
+
+  group('screen', () {
+    testWidgets('renders the neck and the controls, with no card above',
+        (tester) async {
+      usePhone(tester);
+      await openScreen(tester);
+
       expect(find.byType(FretboardView), findsOneWidget);
-      // Named in the panel heading and again on its own position chip.
+      // The scale's identity is the app bar now.
       expect(find.text('C Ionian'), findsWidgets);
       expect(find.text('C D E F G A B'), findsOneWidget);
       expect(find.text('Triad 1·3·5'), findsOneWidget);
+
+      // The neck starts within the app bar's reach rather than below a card.
+      expect(tester.getTopLeft(find.byType(FretboardView)).dy, lessThan(120));
     });
 
-    testWidgets('picking a mode and an interval updates the readout',
+    testWidgets('picking a mode updates the title and the parent note',
         (tester) async {
-      tester.view.physicalSize = const Size(1080, 2340);
-      tester.view.devicePixelRatio = 3.0;
-      addTearDown(tester.view.reset);
+      usePhone(tester);
+      await openScreen(tester);
 
-      await tester.pumpWidget(
-        const MaterialApp(home: ScaleVisualizerScreen()),
-      );
-      await tester.pumpAndSettle();
-
-      // The mode row sits below the fold on a phone, so it has to be
-      // scrolled to before it can be tapped.
-      await tester.ensureVisible(find.text('Dorian'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Dorian'));
-      await tester.pumpAndSettle();
+      await tapLabel(tester, 'Dorian');
       expect(find.text('C Dorian'), findsWidgets);
       expect(find.text('C D Eb F G A Bb'), findsOneWidget);
-      expect(find.text('Same notes as Bb major'), findsOneWidget);
+      expect(
+        find.textContaining('Same notes as Bb major'),
+        findsOneWidget,
+      );
+    });
 
-      await tester.ensureVisible(find.text('Triad 1·3·5'));
+    testWidgets('the dropdown switches to the pentatonic and its boxes',
+        (tester) async {
+      usePhone(tester);
+      await openScreen(tester);
+
+      await tapLabel(tester, 'Major scale');
+      await tapLabel(tester, 'Pentatonic');
+
+      expect(find.text('C Major Pentatonic'), findsWidgets);
+      expect(find.text('C D E G A'), findsOneWidget);
+
+      // Five interval chips, five boxes, and no seventh-chord preset to
+      // offer because the scale has no seventh.
+      expect(find.text('7th chord'), findsNothing);
+      expect(find.text('Minor Pentatonic'), findsOneWidget);
+
+      // The heading has to follow the scale: a pentatonic box is two notes
+      // a string, not three.
+      expect(find.text('POSITION · 2 PER STRING'), findsOneWidget);
+    });
+
+    testWidgets('the neck follows a new scale whose shape sits elsewhere',
+        (tester) async {
+      usePhone(tester);
+      await openScreen(tester);
+
+      final canvas = find.descendant(
+        of: find.byType(FretboardView),
+        matching: find.byType(CustomPaint),
+      );
+      // Shape 1 of C major starts at the 8th fret.
+      final before = tester.getTopLeft(canvas).dx;
+
+      await tapLabel(tester, 'Major scale');
+      await tapLabel(tester, 'Pentatonic');
+      await tapLabel(tester, 'Minor Pentatonic');
+      await tapLabel(tester, 'A');
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Triad 1·3·5'));
-      await tester.pumpAndSettle();
-      // Dorian's triad is minor, and the chips say so.
-      expect(find.text('b3'), findsWidgets);
+
+      // Still "shape 1", but now at the 5th fret — the neck must have moved.
+      expect(find.text('A Minor Pentatonic'), findsWidgets);
+      expect(find.textContaining('Frets 5\u20138'), findsOneWidget);
+      expect(
+        tester.getTopLeft(canvas).dx,
+        isNot(closeTo(before, 1)),
+        reason: 'the canvas should have scrolled to the new position',
+      );
     });
 
     testWidgets('tapping the neck names the note', (tester) async {
-      tester.view.physicalSize = const Size(1080, 2340);
-      tester.view.devicePixelRatio = 3.0;
-      addTearDown(tester.view.reset);
+      usePhone(tester);
+      await openScreen(tester);
 
-      await tester.pumpWidget(
-        const MaterialApp(home: ScaleVisualizerScreen()),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Tap any note on the neck'), findsOneWidget);
+      expect(find.textContaining('tap a note'), findsOneWidget);
 
       // The painted neck is addressed through the same geometry that drew
       // it, offset by wherever the scroll view has put the canvas. Tapping a
@@ -211,7 +315,7 @@ void main() {
       final origin = tester.getTopLeft(canvas);
       final painted = tester.getSize(canvas);
       final geometry = FretboardGeometry(
-        fretCount: 17,
+        fretCount: ScaleVisualizerController.fretCount,
         stringCount: 6,
         boardHeight: painted.height - FretboardGeometry.fretNumberStrip,
       );
@@ -223,7 +327,6 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Tap any note on the neck'), findsNothing);
       expect(find.textContaining('Root of C Ionian'), findsOneWidget);
       expect(find.textContaining('string 6, fret 8'), findsOneWidget);
 
@@ -234,7 +337,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Tap any note on the neck'), findsOneWidget);
+      expect(find.textContaining('tap a note'), findsOneWidget);
     });
   });
 }

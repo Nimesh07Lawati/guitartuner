@@ -5,17 +5,24 @@ import '../../widgets/guitar_tuner_page_widget/tuning_mode_selector.dart';
 import '../../widgets/scale_page_widget/fretboard_view.dart';
 import '../../widgets/scale_page_widget/interval_selector.dart';
 import '../../widgets/scale_page_widget/mode_selector.dart';
+import '../../widgets/scale_page_widget/neck_status_bar.dart';
 import '../../widgets/scale_page_widget/root_selector.dart';
-import '../../widgets/scale_page_widget/scale_info_panel.dart';
+import '../../widgets/scale_page_widget/scale_chip.dart';
+import '../../widgets/scale_page_widget/scale_family_dropdown.dart';
 import '../../widgets/scale_page_widget/shape_selector.dart';
 import 'scale_visualizer_controller.dart';
 
 /// The scale visualiser.
 ///
-/// Laid out with the neck pinned between the readout above it and the pickers
-/// below, so changing a chip never scrolls the fretboard out of sight — the
-/// point of every control here is the change it makes to the neck, and that
-/// is only useful if you can see the neck while you make it.
+/// The neck is pinned between the app bar and the pickers, so changing a chip
+/// never scrolls the fretboard out of sight — the point of every control here
+/// is the change it makes to the neck, and that is only useful if you can see
+/// the neck while you make it.
+///
+/// The scale's name and spelling are the app bar's title rather than a card
+/// of their own. They are what the screen is showing, they never change
+/// height, and putting them there gives the fretboard back the hundred and
+/// fifty pixels a card was spending to say so.
 class ScaleVisualizerScreen extends StatefulWidget {
   const ScaleVisualizerScreen({super.key});
 
@@ -38,55 +45,65 @@ class _ScaleVisualizerScreenState extends State<ScaleVisualizerScreen> {
     super.dispose();
   }
 
+  void _openTuningPicker() {
+    TuningModeSelector.show(
+      context,
+      current: controller.tuning,
+      onSelect: controller.selectTuning,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFF141414),
-      appBar: AppBar(
-        title: const Text(
-          'Scale Visualizer',
-          style: TextStyle(fontWeight: FontWeight.w300, letterSpacing: 1.5),
-        ),
-        centerTitle: true,
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        foregroundColor: Colors.white,
-        actions: [
-          AnimatedBuilder(
-            animation: controller,
-            builder: (_, __) => IconButton(
-              tooltip: 'Tuning: ${controller.tuning.name}',
-              icon: const Icon(Icons.settings_input_component_outlined),
-              onPressed: () => TuningModeSelector.show(
-                context,
-                current: controller.tuning,
-                onSelect: controller.selectTuning,
-              ),
-            ),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: AnimatedBuilder(
-          animation: controller,
-          builder: (_, __) {
-            return Column(
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (_, __) {
+        final scale = controller.scale;
+
+        return Scaffold(
+          backgroundColor: const Color(0xFF141414),
+          appBar: AppBar(
+            titleSpacing: 4,
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            foregroundColor: Colors.white,
+            title: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
-                  child: ScaleInfoPanel(
-                    scale: controller.scale,
-                    shape: controller.shape,
-                    selectedNote: controller.selectedNote,
-                    stringCount: controller.fretboard.stringCount,
-                    highlightCount: controller.countOfSelected(),
-                    selectedDegrees: controller.selectedDegrees,
-                    labelStyle: controller.labelStyle,
-                    onLabelStyleChanged: controller.setLabelStyle,
+                Text(
+                  scale.name,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 0.2,
                   ),
                 ),
-                const SizedBox(height: 12),
-
+                Text(
+                  scale.spelling,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xFFF27121),
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 1.3,
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              IconButton(
+                tooltip: 'Tuning: ${controller.tuning.name}',
+                icon: const Icon(Icons.settings_input_component_outlined),
+                onPressed: _openTuningPicker,
+              ),
+            ],
+          ),
+          body: SafeArea(
+            child: Column(
+              children: [
                 // The neck takes a fixed slice of the screen rather than
                 // sizing to its content: it has to stay put while the pickers
                 // below it change, and it has to leave room for them.
@@ -94,7 +111,7 @@ class _ScaleVisualizerScreenState extends State<ScaleVisualizerScreen> {
                   height: _neckHeight(context),
                   child: FretboardView(
                     fretboard: controller.fretboard,
-                    scale: controller.scale,
+                    scale: scale,
                     notes: controller.notes,
                     shape: controller.shape,
                     selectedDegrees: controller.selectedDegrees,
@@ -103,30 +120,36 @@ class _ScaleVisualizerScreenState extends State<ScaleVisualizerScreen> {
                     onNoteTap: controller.selectNote,
                   ),
                 ),
-                const SizedBox(height: 6),
-                _ScrollHint(showing: controller.shape?.fretRange),
+                NeckStatusBar(
+                  scale: scale,
+                  shape: controller.shape,
+                  selectedNote: controller.selectedNote,
+                  stringCount: controller.fretboard.stringCount,
+                  highlightCount: controller.countOfSelected(),
+                  selectedDegrees: controller.selectedDegrees,
+                ),
 
                 Expanded(
                   child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 20),
+                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 20),
                     physics: const BouncingScrollPhysics(),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         IntervalSelector(
-                          scale: controller.scale,
+                          scale: scale,
                           selected: controller.selectedDegrees,
                           onToggle: controller.toggleDegree,
-                          onTriad: controller.showTriad,
-                          onSeventh: controller.showSeventh,
-                          onAll: controller.showAllDegrees,
-                          onRootsOnly: controller.showRootsOnly,
+                          onPreset: controller.selectDegrees,
+                          labelStyle: controller.labelStyle,
+                          onLabelStyleChanged: controller.setLabelStyle,
                         ),
                         const SizedBox(height: 18),
                         ShapeSelector(
                           shapes: controller.shapes,
                           selectedIndex: controller.shapeIndex,
                           onSelect: controller.selectShape,
+                          notesPerString: controller.family.notesPerString,
                         ),
                         const SizedBox(height: 18),
                         RootSelector(
@@ -137,75 +160,39 @@ class _ScaleVisualizerScreenState extends State<ScaleVisualizerScreen> {
                           onToggleAccidental: controller.toggleAccidental,
                         ),
                         const SizedBox(height: 18),
+                        const ScaleSectionHeader(title: 'Scale'),
+                        ScaleFamilyDropdown(
+                          selected: controller.family,
+                          onSelect: controller.selectFamily,
+                        ),
+                        const SizedBox(height: 10),
                         ModeSelector(
                           selected: controller.mode,
                           onSelect: controller.selectMode,
+                          parentNote: scale.parentNote,
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 14),
                         _TuningRow(
                           tuning: controller.tuning,
-                          onTap: () => TuningModeSelector.show(
-                            context,
-                            current: controller.tuning,
-                            onSelect: controller.selectTuning,
-                          ),
+                          onTap: _openTuningPicker,
                         ),
                       ],
                     ),
                   ),
                 ),
               ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  /// A neck tall enough for six strings to be tappable, but never so tall
-  /// that the interval chips fall below the fold on a small phone.
-  double _neckHeight(BuildContext context) {
-    final available = MediaQuery.sizeOf(context).height;
-    return (available * 0.26).clamp(150.0, 230.0);
-  }
-}
-
-class _ScrollHint extends StatelessWidget {
-  final String? showing;
-
-  const _ScrollHint({required this.showing});
-
-  @override
-  Widget build(BuildContext context) {
-    final showing = this.showing;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.swap_horiz,
-            size: 13,
-            color: Colors.white.withValues(alpha: 0.28),
-          ),
-          const SizedBox(width: 5),
-          Flexible(
-            child: Text(
-              showing == null
-                  ? 'Drag the neck to see all 17 frets'
-                  : 'Showing $showing · drag the neck to explore',
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.28),
-                fontSize: 10.5,
-                letterSpacing: 0.4,
-              ),
             ),
           ),
-        ],
-      ),
+        );
+      },
     );
+  }
+
+  /// A neck tall enough for six strings to be comfortably tappable. It gets a
+  /// larger share of the screen than it did when a card sat above it.
+  double _neckHeight(BuildContext context) {
+    final available = MediaQuery.sizeOf(context).height;
+    return (available * 0.30).clamp(170.0, 270.0);
   }
 }
 

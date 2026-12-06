@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../../../models/fretboard.dart';
 import '../../../models/note_name.dart';
 import '../../../models/scale.dart';
-import '../../../models/scale_mode.dart';
+import '../../../models/scale_family.dart';
 import '../../../models/scale_shape.dart';
 import '../../../models/tuning_mode.dart';
 import '../../widgets/scale_page_widget/fretboard_view.dart';
@@ -12,20 +12,25 @@ import '../../widgets/scale_page_widget/fretboard_view.dart';
 ///
 /// A [ChangeNotifier] driving an `AnimatedBuilder`, matching
 /// [MetronomeController]. Everything derived — the scale, its notes on the
-/// neck, the seven positions — is recomputed once when a choice changes and
-/// then held, because the painter reads all three on every frame and
-/// generating the positions walks the neck seven times over.
+/// neck, the positions — is recomputed once when a choice changes and then
+/// held, because the painter reads all three on every frame and generating
+/// the positions walks the neck once per degree.
 class ScaleVisualizerController extends ChangeNotifier {
-  /// Frets drawn. Seventeen covers every three-notes-per-string position of
-  /// every mode in every key with the top shape still on the neck.
-  static const int fretCount = 17;
+  /// Frets drawn.
+  ///
+  /// Twenty rather than a guitar's full complement because that is what the
+  /// positions need: the set of shapes climbs the neck, and the last one has
+  /// to land somewhere with room to spare. Fewer frets and the climb wraps an
+  /// octave early, which is the thing [buildScaleShapes] is trying to avoid.
+  static const int fretCount = 20;
 
   ScaleVisualizerController() {
     _rebuild();
+    _selectedDegrees = _scale.rootDegrees;
   }
 
   NoteName _root = const NoteName(0, 0); // C
-  ScaleMode _mode = ScaleMode.ionian;
+  ScaleMode _mode = const ScaleMode(ScaleFamily.major, 0);
   TuningMode _tuning = TuningMode.standard;
   bool _preferSharps = false;
 
@@ -34,7 +39,7 @@ class ScaleVisualizerController extends ChangeNotifier {
 
   /// Degrees drawn in full colour. The root starts on alone — the screen
   /// opens on the question "where are the roots in this shape".
-  Set<int> _selectedDegrees = {0};
+  Set<int> _selectedDegrees = const {0};
 
   FretLabel _labelStyle = FretLabel.note;
   FretNote? _selectedNote;
@@ -46,6 +51,7 @@ class ScaleVisualizerController extends ChangeNotifier {
 
   NoteName get root => _root;
   ScaleMode get mode => _mode;
+  ScaleFamily get family => _mode.family;
   TuningMode get tuning => _tuning;
   bool get preferSharps => _preferSharps;
   Set<int> get selectedDegrees => _selectedDegrees;
@@ -75,24 +81,64 @@ class ScaleVisualizerController extends ChangeNotifier {
     _fretboard = Fretboard.fromTuning(_tuning, fretCount: fretCount);
     _scale = Scale(root: _root, mode: _mode);
     _notes = _fretboard.notesIn(_scale);
-    _shapes = buildThreeNotePerStringShapes(_fretboard, _scale);
+    _shapes = buildScaleShapes(_fretboard, _scale);
 
     // A tapped note belongs to the scale it was tapped in; once the scale
     // changes it is no longer a note the readout can describe.
     _selectedNote = null;
   }
 
+  /// Rebuilds for a new scale, keeping as much of the player's state as still
+  /// means anything.
+  void _rebuildForNewScale() {
+    final previous = _scale;
+    _rebuild();
+    _selectedDegrees = _carriedSelection(previous, _scale);
+
+    // A pentatonic has five positions where the major scale had seven.
+    final index = _shapeIndex;
+    if (index != null && index >= _shapes.length) {
+      _shapeIndex = _shapes.isEmpty ? null : _shapes.length - 1;
+    }
+  }
+
+  /// Carries the highlight across a change of scale by *interval* rather than
+  /// by degree index.
+  ///
+  /// Someone looking at the triad of C major who switches to the pentatonic
+  /// wants the triad of the pentatonic, not whichever notes happen to sit at
+  /// degrees 0, 2 and 4 — which in a five-note scale are the root, the third
+  /// and the sixth.
+  Set<int> _carriedSelection(Scale from, Scale to) {
+    final wanted = {
+      for (final degree in _selectedDegrees)
+        if (degree < from.degreeCount) from.intervalNumberAt(degree),
+    };
+
+    final carried = to.degreesNumbered(wanted);
+    return carried.isEmpty ? to.rootDegrees : carried;
+  }
+
   void selectRoot(NoteName value) {
     if (value == _root) return;
     _root = value;
-    _rebuild();
+    _rebuildForNewScale();
     notifyListeners();
   }
 
   void selectMode(ScaleMode value) {
     if (value == _mode) return;
     _mode = value;
-    _rebuild();
+    _rebuildForNewScale();
+    notifyListeners();
+  }
+
+  /// Switches to another scale, landing on its parent mode — the one the
+  /// family is named after, and the only sensible place to arrive.
+  void selectFamily(ScaleFamily value) {
+    if (value == family) return;
+    _mode = value.parentMode;
+    _rebuildForNewScale();
     notifyListeners();
   }
 
@@ -110,7 +156,7 @@ class ScaleVisualizerController extends ChangeNotifier {
     _preferSharps = !_preferSharps;
     final table = _preferSharps ? NoteName.sharpRoots : NoteName.flatRoots;
     _root = table[_root.pitchClass];
-    _rebuild();
+    _rebuildForNewScale();
     notifyListeners();
   }
 
@@ -145,15 +191,14 @@ class ScaleVisualizerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Root, third and fifth — the triad inside the mode.
-  void showTriad() => selectDegrees({0, 2, 4});
+  void showRootsOnly() => selectDegrees(_scale.rootDegrees);
 
-  /// The triad plus its seventh.
-  void showSeventh() => selectDegrees({0, 2, 4, 6});
+  /// Root, third and fifth — the triad inside the scale, wherever it sits.
+  void showTriad() => selectDegrees(_scale.triadDegrees);
 
-  void showAllDegrees() => selectDegrees({0, 1, 2, 3, 4, 5, 6});
+  void showSeventh() => selectDegrees(_scale.seventhDegrees);
 
-  void showRootsOnly() => selectDegrees({0});
+  void showAllDegrees() => selectDegrees(_scale.allDegrees);
 
   void setLabelStyle(FretLabel value) {
     if (value == _labelStyle) return;
@@ -167,8 +212,8 @@ class ScaleVisualizerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// How many of the selected degree are inside the current view, which is
-  /// the number the panel reports back ('4 roots in this shape').
+  /// How many highlighted notes are inside the current view, which is the
+  /// number the status bar reports back ('3 roots showing').
   int countOfSelected() {
     final current = shape;
     final pool = current?.notes ?? _notes;
