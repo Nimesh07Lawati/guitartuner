@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../../../models/scale.dart';
 import 'degree_palette.dart';
+import 'fretboard_view.dart';
 import 'scale_chip.dart';
 
-/// The interval highlighter: seven chips, any number of them on at once.
+/// The interval highlighter: one chip per note of the scale, any number of
+/// them on at once.
 ///
 /// This is the control the screen exists for. Selecting root, third and fifth
 /// together is how you find the triad hiding inside a position, and that only
@@ -18,43 +20,51 @@ class IntervalSelector extends StatelessWidget {
 
   /// Preset groupings, offered because the useful combinations are few and
   /// building them one chip at a time is four taps instead of one.
-  final VoidCallback onTriad;
-  final VoidCallback onSeventh;
-  final VoidCallback onAll;
-  final VoidCallback onRootsOnly;
+  final ValueChanged<Set<int>> onPreset;
+
+  /// Switches the dots between note names and interval numbers. It lives up
+  /// here because it answers the same question the chips do — what the
+  /// highlight is telling you.
+  final FretLabel labelStyle;
+  final ValueChanged<FretLabel> onLabelStyleChanged;
 
   const IntervalSelector({
     super.key,
     required this.scale,
     required this.selected,
     required this.onToggle,
-    required this.onTriad,
-    required this.onSeventh,
-    required this.onAll,
-    required this.onRootsOnly,
+    required this.onPreset,
+    required this.labelStyle,
+    required this.onLabelStyleChanged,
   });
-
-  static const Set<int> _triad = {0, 2, 4};
-  static const Set<int> _seventh = {0, 2, 4, 6};
-  static const Set<int> _all = {0, 1, 2, 3, 4, 5, 6};
-  static const Set<int> _rootsOnly = {0};
 
   @override
   Widget build(BuildContext context) {
+    final triad = scale.triadDegrees;
+    final seventh = scale.seventhDegrees;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const ScaleSectionHeader(title: 'Highlight intervals'),
+        ScaleSectionHeader(
+          title: 'Highlight',
+          trailing: _LabelToggle(
+            value: labelStyle,
+            onChanged: onLabelStyleChanged,
+          ),
+        ),
         Row(
           children: [
-            for (var degree = 0; degree < 7; degree++)
+            for (var degree = 0; degree < scale.degreeCount; degree++)
               Expanded(
                 child: Padding(
-                  padding: EdgeInsets.only(right: degree == 6 ? 0 : 6),
+                  padding: EdgeInsets.only(
+                    right: degree == scale.degreeCount - 1 ? 0 : 6,
+                  ),
                   child: _DegreeChip(
                     label: scale.labelAt(degree),
                     note: scale.noteAt(degree).text,
-                    colour: DegreePalette.of(degree),
+                    colour: DegreePalette.of(scale.intervalNumberAt(degree)),
                     selected: selected.contains(degree),
                     onTap: () => onToggle(degree),
                   ),
@@ -67,29 +77,31 @@ class IntervalSelector extends StatelessWidget {
           spacing: 8,
           runSpacing: 8,
           children: [
-            _preset('Root only', _rootsOnly, onRootsOnly),
-            _preset('Triad 1·3·5', _triad, onTriad),
-            _preset('7th chord', _seventh, onSeventh),
-            _preset('Whole scale', _all, onAll),
+            _preset('Root only', scale.rootDegrees),
+            _preset('Triad 1·3·5', triad),
+            // A major pentatonic has no seventh, so the preset would repeat
+            // the triad under a name that promises more than it gives.
+            if (!_sameSet(seventh, triad)) _preset('7th chord', seventh),
+            _preset('Whole scale', scale.allDegrees),
           ],
         ),
       ],
     );
   }
 
-  Widget _preset(String label, Set<int> degrees, VoidCallback onTap) {
+  Widget _preset(String label, Set<int> degrees) {
     return ScaleChip(
       label: label,
-      selected: setEquals(selected, degrees),
-      onTap: onTap,
+      selected: _sameSet(selected, degrees),
+      onTap: () => onPreset(degrees),
     );
   }
 
-  static bool setEquals(Set<int> a, Set<int> b) =>
+  static bool _sameSet(Set<int> a, Set<int> b) =>
       a.length == b.length && a.containsAll(b);
 }
 
-/// A chip for one degree, wearing the colour its notes take on the neck.
+/// A chip for one interval, wearing the colour its notes take on the neck.
 class _DegreeChip extends StatelessWidget {
   final String label;
   final String note;
@@ -146,6 +158,56 @@ class _DegreeChip extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Switches the dots between note names and interval numbers.
+class _LabelToggle extends StatelessWidget {
+  final FretLabel value;
+  final ValueChanged<FretLabel> onChanged;
+
+  const _LabelToggle({required this.value, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          _option('Ab', FretLabel.note),
+          _option('b3', FretLabel.degree),
+        ],
+      ),
+    );
+  }
+
+  Widget _option(String label, FretLabel option) {
+    final selected = value == option;
+
+    return GestureDetector(
+      onTap: () => onChanged(option),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: selected
+              ? const Color(0xFFF27121).withValues(alpha: 0.9)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: selected ? Colors.white : Colors.white54,
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+          ),
         ),
       ),
     );

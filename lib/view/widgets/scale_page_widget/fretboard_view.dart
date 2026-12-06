@@ -85,8 +85,19 @@ class _FretboardViewState extends State<FretboardView> {
 
     // Choosing a position that sits at the 10th fret is useless if the view
     // is still showing the 1st, so the neck follows the selection.
+    //
+    // Compared by where the shape sits rather than by its number: switching
+    // from C major to A minor pentatonic leaves you on shape 1 both times,
+    // but the first starts at the 8th fret and the second at the 5th, and
+    // without this the neck would stay pointed at the old one.
     final shape = widget.shape;
-    if (shape != null && shape.number != oldWidget.shape?.number) {
+    final previous = oldWidget.shape;
+    final moved = shape != null &&
+        (previous == null ||
+            shape.number != previous.number ||
+            shape.minFret != previous.minFret);
+
+    if (moved) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollTo(shape));
     }
   }
@@ -379,7 +390,7 @@ class _FretboardPainter extends CustomPainter {
         continue;
       }
 
-      final colour = DegreePalette.of(note.degree);
+      final colour = DegreePalette.of(scale.intervalNumberAt(note.degree));
       final highlighted = selectedDegrees.contains(note.degree);
 
       if (highlighted) {
@@ -417,7 +428,9 @@ class _FretboardPainter extends CustomPainter {
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.4
-            ..color = DegreePalette.muted(note.degree),
+            ..color = DegreePalette.muted(
+              scale.intervalNumberAt(note.degree),
+            ),
         );
         _paintLabel(
           canvas,

@@ -1,16 +1,22 @@
+import 'dart:math' as math;
+
 import 'fretboard.dart';
 import 'note_name.dart';
 import 'scale.dart';
-import 'scale_mode.dart';
+import 'scale_family.dart';
 
-/// One playable position of a scale: three notes on every string, the way
-/// positions are normally taught and practised.
+/// One playable position of a scale: the same number of notes on every
+/// string, the way positions are normally taught and practised.
 ///
 /// Shape *n* starts on the *n*th degree of the selected scale, so in D Dorian
 /// shape 1 starts on D and shape 2 starts on E. That is also why each shape
 /// carries a [mode] of its own: the position starting on E inside D Dorian is
 /// the E Phrygian shape, and saying so out loud is the whole point of
 /// learning the modes as positions rather than as seven unrelated scales.
+///
+/// The same construction gives the five pentatonic boxes, at two notes per
+/// string instead of three — which is the only thing that actually differs
+/// between them.
 class ScaleShape {
   /// 1-based, as shown to the player.
   final int number;
@@ -86,37 +92,68 @@ class ScaleShape {
   Iterable<FretNote> get roots => notes.where((n) => n.isRoot);
 }
 
-/// Builds the seven three-notes-per-string positions of [scale] on [board].
+/// Builds one position of [scale] per degree, on [board].
+///
+/// Seven three-note-per-string shapes for a major scale, five two-note-per-
+/// string boxes for a pentatonic — the count and the density both come from
+/// the scale rather than from this function.
 ///
 /// The shapes are generated rather than stored because the alternative — a
 /// table of fret offsets — only holds for standard tuning and for one way of
 /// spelling the scale. Generating them means Drop D and DADGAD get correct
 /// positions for free, since the arithmetic only ever asks "which fret on
 /// this string sounds this note".
-List<ScaleShape> buildThreeNotePerStringShapes(Fretboard board, Scale scale) {
+List<ScaleShape> buildScaleShapes(Fretboard board, Scale scale) {
   final tones = _scaleTones(board, scale);
+  final perString = scale.family.notesPerString;
   final shapes = <ScaleShape>[];
 
-  for (var degree = 0; degree < 7; degree++) {
-    final notes = _bestPositionStartingOn(degree, tones, board, scale);
-    if (notes == null) continue;
+  // Where the previous shape began. Positions are chosen to climb the neck
+  // from here rather than each independently, because a shape exists once
+  // per octave and picking each one's lowest octave makes the set zig-zag:
+  // A minor pentatonic would run 5, 8, 10, 0, 2 instead of 5, 8, 10, 12, 14.
+  var floor = 0;
 
-    shapes.add(
-      ScaleShape(
-        number: degree + 1,
-        mode: scale.mode.shiftedBy(degree),
-        startNote: scale.noteAt(degree),
-        notes: notes,
-      ),
+  for (var degree = 0; degree < scale.degreeCount; degree++) {
+    final candidates = _positionsStartingOn(degree, tones, board, scale, perString);
+    if (candidates.isEmpty) continue;
+
+    final notes = _lowestAtOrAbove(candidates, floor);
+    final shape = ScaleShape(
+      number: degree + 1,
+      mode: scale.mode.shiftedBy(degree),
+      startNote: scale.noteAt(degree),
+      notes: notes,
     );
+
+    shapes.add(shape);
+    floor = shape.minFret;
   }
 
   return shapes;
 }
 
+/// The first position starting at or above [floor], or the lowest one there
+/// is when the climb runs off the end of the neck.
+///
+/// The fallback is not a rare case to be tidied away: a C major scale cannot
+/// fit seven ascending three-note-per-string shapes on any real neck, since
+/// the first of them already starts at the 8th fret. When the climb runs out
+/// the set drops back an octave and carries on, which is what a player does
+/// too. [candidates] is ordered low to high.
+List<FretNote> _lowestAtOrAbove(List<List<FretNote>> candidates, int floor) {
+  for (final candidate in candidates) {
+    if (_minFret(candidate) >= floor) return candidate;
+  }
+  return candidates.first;
+}
+
+int _minFret(List<FretNote> notes) =>
+    notes.map((n) => n.fret).reduce(math.min);
+
 /// Every note of the scale that the neck can sound, in ascending order, with
-/// an octave of headroom at the top so a position starting high up still has
-/// three notes to put on the first string.
+/// two octaves of headroom at the top so a position starting high up still
+/// has notes left to put on the first string.
 List<int> _scaleTones(Fretboard board, Scale scale) {
   final lowest = board.lowestOpenMidi;
   final highest = board.openMidi.reduce((a, b) => a > b ? a : b) + board.fretCount + 24;
@@ -128,21 +165,21 @@ List<int> _scaleTones(Fretboard board, Scale scale) {
   return tones;
 }
 
-/// Picks the octave of the position that actually fits the neck.
+/// Every octave of the position starting on [degree] that fits the neck,
+/// ordered from the lowest up.
 ///
-/// A position starting on a given degree exists once per octave, and on a
-/// 17-fret neck only one or two of those octaves fit. Candidates are scored
-/// on the fret span first — a tight shape is the one a hand can hold — and
-/// then on how low on the neck it sits, which keeps the seven shapes spread
-/// along the neck in degree order instead of bunching at the top.
-List<FretNote>? _bestPositionStartingOn(
+/// A position exists once per octave and only some of those fit; which one to
+/// use is a question about the set as a whole, so it is left to the caller.
+/// The shape's fret span is the same in every octave — all six strings shift
+/// together — so there is nothing to choose between them but height.
+List<List<FretNote>> _positionsStartingOn(
   int degree,
   List<int> tones,
   Fretboard board,
   Scale scale,
+  int notesPerString,
 ) {
-  List<FretNote>? best;
-  var bestScore = 0;
+  final found = <List<FretNote>>[];
 
   for (var start = 0; start < tones.length; start++) {
     if (scale.degreeOf(tones[start]) != degree) continue;
@@ -151,41 +188,27 @@ List<FretNote>? _bestPositionStartingOn(
     if (startFret < 0) continue;
     if (startFret > board.fretCount) break;
 
-    final candidate = _position(start, tones, board, scale);
-    if (candidate == null) continue;
-
-    var min = candidate.first.fret;
-    var max = candidate.first.fret;
-    for (final note in candidate) {
-      if (note.fret < min) min = note.fret;
-      if (note.fret > max) max = note.fret;
-    }
-
-    // Lower is better: span dominates, with the starting fret as the
-    // tie-break between two equally compact octaves.
-    final score = (max - min) * 100 + min;
-    if (best == null || score < bestScore) {
-      best = candidate;
-      bestScore = score;
-    }
+    final candidate = _position(start, tones, board, scale, notesPerString);
+    if (candidate != null) found.add(candidate);
   }
 
-  return best;
+  return found;
 }
 
-/// Lays three consecutive scale tones on each string, starting at [start] in
-/// [tones]. Returns null if any of them falls off the neck.
+/// Lays [notesPerString] consecutive scale tones on each string, starting at
+/// [start] in [tones]. Returns null if any of them falls off the neck.
 List<FretNote>? _position(
   int start,
   List<int> tones,
   Fretboard board,
   Scale scale,
+  int notesPerString,
 ) {
   final notes = <FretNote>[];
   var index = start;
 
   for (var string = 0; string < board.stringCount; string++) {
-    for (var i = 0; i < 3; i++) {
+    for (var i = 0; i < notesPerString; i++) {
       if (index >= tones.length) return null;
 
       final midi = tones[index++];
