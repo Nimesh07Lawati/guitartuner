@@ -33,6 +33,7 @@ class ModeSelector extends StatelessWidget {
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           physics: const BouncingScrollPhysics(),
+          padding: const EdgeInsets.symmetric(horizontal: kScalePanelInset),
           child: Row(
             children: [
               // The modes of whichever family is selected: seven for the
@@ -51,14 +52,17 @@ class ModeSelector extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        Text(
-          parentNote == null
-              ? selected.description
-              : '${selected.description}  ·  $parentNote',
-          style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.5),
-            fontSize: 12,
-            fontStyle: FontStyle.italic,
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: kScalePanelInset),
+          child: Text(
+            parentNote == null
+                ? selected.description
+                : '${selected.description}  ·  $parentNote',
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.5),
+              fontSize: 12,
+              fontStyle: FontStyle.italic,
+            ),
           ),
         ),
       ],

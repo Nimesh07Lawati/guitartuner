@@ -1,5 +1,12 @@
 import 'package:flutter/material.dart';
 
+/// Side padding of the control panel under the neck.
+///
+/// Shared rather than repeated because the sideways-scrolling rows have to
+/// pad their contents by exactly what the panel pads everything else by,
+/// while still letting a chip scroll out under the screen edge.
+const double kScalePanelInset = 16;
+
 /// The one selectable pill used by every picker on the scale screen.
 ///
 /// Roots, modes, positions and intervals are four different choices but the
@@ -17,6 +24,10 @@ class ScaleChip extends StatelessWidget {
   final VoidCallback onTap;
   final double minWidth;
 
+  /// Tighter horizontal padding, for chips that sit in a fixed-width cell
+  /// rather than sizing to their own label.
+  final bool dense;
+
   const ScaleChip({
     super.key,
     required this.label,
@@ -25,6 +36,7 @@ class ScaleChip extends StatelessWidget {
     this.sublabel,
     this.accent = const Color(0xFFF27121),
     this.minWidth = 0,
+    this.dense = false,
   });
 
   @override
@@ -35,7 +47,7 @@ class ScaleChip extends StatelessWidget {
         duration: const Duration(milliseconds: 160),
         constraints: BoxConstraints(minWidth: minWidth),
         padding: EdgeInsets.symmetric(
-          horizontal: 14,
+          horizontal: dense ? 4 : 14,
           vertical: sublabel == null ? 8 : 6,
         ),
         decoration: BoxDecoration(

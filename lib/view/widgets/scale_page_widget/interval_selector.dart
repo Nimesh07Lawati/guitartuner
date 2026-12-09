@@ -47,7 +47,7 @@ class IntervalSelector extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         ScaleSectionHeader(
-          title: 'Highlight',
+          title: 'Intervals',
           trailing: _LabelToggle(
             value: labelStyle,
             onChanged: onLabelStyleChanged,
@@ -72,18 +72,33 @@ class IntervalSelector extends StatelessWidget {
               ),
           ],
         ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _preset('Root only', scale.rootDegrees),
-            _preset('Triad 1·3·5', triad),
-            // A major pentatonic has no seventh, so the preset would repeat
-            // the triad under a name that promises more than it gives.
-            if (!_sameSet(seventh, triad)) _preset('7th chord', seventh),
-            _preset('Whole scale', scale.allDegrees),
-          ],
+        const SizedBox(height: 14),
+        const ScaleSectionHeader(title: 'Presets'),
+        // Two to a row at a shared width. Left to size themselves these wrap
+        // three-then-one on a narrow phone, which reads as a stray chip
+        // rather than a set of four equivalent choices.
+        LayoutBuilder(
+          builder: (context, constraints) {
+            const spacing = 8.0;
+            final width = (constraints.maxWidth - spacing) / 2;
+
+            return Wrap(
+              spacing: spacing,
+              runSpacing: spacing,
+              children: [
+                for (final preset in [
+                  ('Root only', scale.rootDegrees),
+                  ('Triad 1·3·5', triad),
+                  // A major pentatonic has no seventh, so the preset would
+                  // repeat the triad under a name that promises more than it
+                  // gives.
+                  if (!_sameSet(seventh, triad)) ('7th chord', seventh),
+                  ('Whole scale', scale.allDegrees),
+                ])
+                  SizedBox(width: width, child: _preset(preset.$1, preset.$2)),
+              ],
+            );
+          },
         ),
       ],
     );
@@ -181,8 +196,8 @@ class _LabelToggle extends StatelessWidget {
       ),
       child: Row(
         children: [
-          _option('Ab', FretLabel.note),
-          _option('b3', FretLabel.degree),
+          _option('Notes', FretLabel.note),
+          _option('Numbers', FretLabel.degree),
         ],
       ),
     );

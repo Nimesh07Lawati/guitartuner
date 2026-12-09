@@ -92,7 +92,8 @@ class _FretboardViewState extends State<FretboardView> {
     // without this the neck would stay pointed at the old one.
     final shape = widget.shape;
     final previous = oldWidget.shape;
-    final moved = shape != null &&
+    final moved =
+        shape != null &&
         (previous == null ||
             shape.number != previous.number ||
             shape.minFret != previous.minFret);
@@ -129,8 +130,10 @@ class _FretboardViewState extends State<FretboardView> {
     return FretboardGeometry(
       fretCount: widget.fretboard.fretCount,
       stringCount: widget.fretboard.stringCount,
-      boardHeight: (height - FretboardGeometry.fretNumberStrip)
-          .clamp(80.0, double.infinity),
+      boardHeight: (height - FretboardGeometry.fretNumberStrip).clamp(
+        80.0,
+        double.infinity,
+      ),
     );
   }
 
@@ -274,11 +277,16 @@ class _FretboardPainter extends CustomPainter {
     final shape = this.shape;
     if (shape == null) return;
 
-    final left = shape.minFret == 0 ? 0.0 : geometry.fretLineX(shape.minFret - 1);
+    final left = shape.minFret == 0
+        ? 0.0
+        : geometry.fretLineX(shape.minFret - 1);
     final right = geometry.fretLineX(shape.maxFret);
     final band = Rect.fromLTRB(left, 0, right, geometry.boardHeight);
 
-    canvas.drawRect(band, Paint()..color = Colors.white.withValues(alpha: 0.07));
+    canvas.drawRect(
+      band,
+      Paint()..color = Colors.white.withValues(alpha: 0.07),
+    );
     canvas.drawRect(
       band,
       Paint()
@@ -376,7 +384,10 @@ class _FretboardPainter extends CustomPainter {
     final radius = geometry.noteRadius;
 
     for (final note in notes) {
-      final center = Offset(geometry.noteX(note.fret), geometry.stringY(note.string));
+      final center = Offset(
+        geometry.noteX(note.fret),
+        geometry.stringY(note.string),
+      );
       final inShape = shape == null || shape.contains(note.string, note.fret);
 
       if (!inShape) {
@@ -415,7 +426,13 @@ class _FretboardPainter extends CustomPainter {
           );
         }
 
-        _paintLabel(canvas, note, center, DegreePalette.onFilled, FontWeight.w800);
+        _paintLabel(
+          canvas,
+          note,
+          center,
+          DegreePalette.onFilled,
+          FontWeight.w800,
+        );
       } else {
         canvas.drawCircle(
           center,
@@ -428,9 +445,7 @@ class _FretboardPainter extends CustomPainter {
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.4
-            ..color = DegreePalette.muted(
-              scale.intervalNumberAt(note.degree),
-            ),
+            ..color = DegreePalette.muted(scale.intervalNumberAt(note.degree)),
         );
         _paintLabel(
           canvas,
@@ -509,7 +524,10 @@ class _FretboardPainter extends CustomPainter {
         textDirection: TextDirection.ltr,
       )..layout();
 
-      painter.paint(canvas, Offset(geometry.noteX(fret) - painter.width / 2, y));
+      painter.paint(
+        canvas,
+        Offset(geometry.noteX(fret) - painter.width / 2, y),
+      );
     }
   }
 

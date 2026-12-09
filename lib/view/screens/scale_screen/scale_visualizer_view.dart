@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../models/tuning_mode.dart';
 import '../../widgets/guitar_tuner_page_widget/tuning_mode_selector.dart';
+import '../../widgets/scale_page_widget/control_tabs.dart';
 import '../../widgets/scale_page_widget/fretboard_view.dart';
 import '../../widgets/scale_page_widget/interval_selector.dart';
 import '../../widgets/scale_page_widget/mode_selector.dart';
@@ -14,10 +15,17 @@ import 'scale_visualizer_controller.dart';
 
 /// The scale visualiser.
 ///
-/// The neck is pinned between the app bar and the pickers, so changing a chip
-/// never scrolls the fretboard out of sight — the point of every control here
-/// is the change it makes to the neck, and that is only useful if you can see
-/// the neck while you make it.
+/// The screen is two fixed halves: the neck on top, and a control panel
+/// underneath that never changes height. Everything the panel offers is a
+/// change to the neck, so the neck has to stay in view and stay still while
+/// the change is made — a single scroll holding every picker did neither,
+/// because reaching the root chips pushed the fretboard off the screen and
+/// each picker's height moved the ones below it.
+///
+/// The pickers are grouped into three tabs — scale, position, highlight —
+/// rather than stacked. They are independent choices, only one is being made
+/// at a time, and each tab reports what it is currently set to, so splitting
+/// them hides no state.
 ///
 /// The scale's name and spelling are the app bar's title rather than a card
 /// of their own. They are what the screen is showing, they never change
@@ -32,6 +40,8 @@ class ScaleVisualizerScreen extends StatefulWidget {
 
 class _ScaleVisualizerScreenState extends State<ScaleVisualizerScreen> {
   late final ScaleVisualizerController controller;
+
+  ScaleTab _tab = ScaleTab.scale;
 
   @override
   void initState() {
@@ -93,13 +103,6 @@ class _ScaleVisualizerScreenState extends State<ScaleVisualizerScreen> {
                 ),
               ],
             ),
-            actions: [
-              IconButton(
-                tooltip: 'Tuning: ${controller.tuning.name}',
-                icon: const Icon(Icons.settings_input_component_outlined),
-                onPressed: _openTuningPicker,
-              ),
-            ],
           ),
           body: SafeArea(
             child: Column(
@@ -128,58 +131,16 @@ class _ScaleVisualizerScreenState extends State<ScaleVisualizerScreen> {
                   highlightCount: controller.countOfSelected(),
                   selectedDegrees: controller.selectedDegrees,
                 ),
-
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 20),
-                    physics: const BouncingScrollPhysics(),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        IntervalSelector(
-                          scale: scale,
-                          selected: controller.selectedDegrees,
-                          onToggle: controller.toggleDegree,
-                          onPreset: controller.selectDegrees,
-                          labelStyle: controller.labelStyle,
-                          onLabelStyleChanged: controller.setLabelStyle,
-                        ),
-                        const SizedBox(height: 18),
-                        ShapeSelector(
-                          shapes: controller.shapes,
-                          selectedIndex: controller.shapeIndex,
-                          onSelect: controller.selectShape,
-                          notesPerString: controller.family.notesPerString,
-                        ),
-                        const SizedBox(height: 18),
-                        RootSelector(
-                          choices: controller.rootChoices,
-                          selected: controller.root,
-                          preferSharps: controller.preferSharps,
-                          onSelect: controller.selectRoot,
-                          onToggleAccidental: controller.toggleAccidental,
-                        ),
-                        const SizedBox(height: 18),
-                        const ScaleSectionHeader(title: 'Scale'),
-                        ScaleFamilyDropdown(
-                          selected: controller.family,
-                          onSelect: controller.selectFamily,
-                        ),
-                        const SizedBox(height: 10),
-                        ModeSelector(
-                          selected: controller.mode,
-                          onSelect: controller.selectMode,
-                          parentNote: scale.parentNote,
-                        ),
-                        const SizedBox(height: 14),
-                        _TuningRow(
-                          tuning: controller.tuning,
-                          onTap: _openTuningPicker,
-                        ),
-                      ],
-                    ),
-                  ),
+                ScaleTabBar(
+                  selected: _tab,
+                  onSelect: (tab) => setState(() => _tab = tab),
+                  values: {
+                    ScaleTab.scale: controller.family.name,
+                    ScaleTab.position: _positionLabel(),
+                    ScaleTab.highlight: _highlightLabel(),
+                  },
                 ),
+                Expanded(child: _panel()),
               ],
             ),
           ),
@@ -188,11 +149,131 @@ class _ScaleVisualizerScreenState extends State<ScaleVisualizerScreen> {
     );
   }
 
-  /// A neck tall enough for six strings to be comfortably tappable. It gets a
-  /// larger share of the screen than it did when a card sat above it.
+  /// The control panel: one tab's worth of pickers, scrollable only if the
+  /// phone is too short for them, so on anything normal-sized nothing moves.
+  Widget _panel() {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 140),
+      // Top-aligned: the switcher stacks its children and would otherwise
+      // centre a short tab's controls in the panel, so the pickers would sit
+      // at a different height in every tab.
+      layoutBuilder: (current, previous) => Stack(
+        alignment: Alignment.topCenter,
+        children: [...previous, if (current != null) current],
+      ),
+      // Keyed on the tab alone — a rebuild from a chip tap must not restart
+      // the fade, or every selection would flicker the whole panel.
+      child: SingleChildScrollView(
+        key: ValueKey(_tab),
+        padding: const EdgeInsets.only(top: 14, bottom: 20),
+        physics: const BouncingScrollPhysics(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: switch (_tab) {
+            ScaleTab.scale => _scaleControls(),
+            ScaleTab.position => _positionControls(),
+            ScaleTab.highlight => _highlightControls(),
+          },
+        ),
+      ),
+    );
+  }
+
+  /// The panel itself has no side padding, so the sideways-scrolling chip
+  /// rows can run to the screen edge — a row that stops short of the edge
+  /// looks like a row that ends there, rather than one with more to scroll.
+  /// Everything else is inset by hand.
+  Widget _inset(Widget child) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: kScalePanelInset),
+    child: child,
+  );
+
+  List<Widget> _scaleControls() {
+    return [
+      // 'Scale family' rather than 'Scale': the tab is already called Scale,
+      // and this picker chooses the family the modes below belong to.
+      _inset(const ScaleSectionHeader(title: 'Scale family')),
+      _inset(
+        ScaleFamilyDropdown(
+          selected: controller.family,
+          onSelect: controller.selectFamily,
+        ),
+      ),
+      const SizedBox(height: 16),
+      _inset(const ScaleSectionHeader(title: 'Mode')),
+      ModeSelector(
+        selected: controller.mode,
+        onSelect: controller.selectMode,
+        parentNote: controller.scale.parentNote,
+      ),
+      const SizedBox(height: 16),
+      _inset(
+        RootSelector(
+          choices: controller.rootChoices,
+          selected: controller.root,
+          preferSharps: controller.preferSharps,
+          onSelect: controller.selectRoot,
+          onToggleAccidental: controller.toggleAccidental,
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _positionControls() {
+    return [
+      ShapeSelector(
+        shapes: controller.shapes,
+        selectedIndex: controller.shapeIndex,
+        onSelect: controller.selectShape,
+        notesPerString: controller.family.notesPerString,
+      ),
+      const SizedBox(height: 18),
+      _inset(const ScaleSectionHeader(title: 'Tuning')),
+      _inset(_TuningRow(tuning: controller.tuning, onTap: _openTuningPicker)),
+    ];
+  }
+
+  List<Widget> _highlightControls() {
+    return [
+      _inset(
+        IntervalSelector(
+          scale: controller.scale,
+          selected: controller.selectedDegrees,
+          onToggle: controller.toggleDegree,
+          onPreset: controller.selectDegrees,
+          labelStyle: controller.labelStyle,
+          onLabelStyleChanged: controller.setLabelStyle,
+        ),
+      ),
+    ];
+  }
+
+  /// 'Whole neck' or '3 of 5' — short enough for a third of the tab strip.
+  String _positionLabel() {
+    final index = controller.shapeIndex;
+    if (index == null) return 'Whole neck';
+    return '${controller.shapes[index].number} of ${controller.shapes.length}';
+  }
+
+  String _highlightLabel() {
+    final scale = controller.scale;
+    final selected = controller.selectedDegrees;
+
+    if (_sameSet(selected, scale.rootDegrees)) return 'Roots';
+    if (_sameSet(selected, scale.triadDegrees)) return 'Triad';
+    if (_sameSet(selected, scale.seventhDegrees)) return '7th chord';
+    if (_sameSet(selected, scale.allDegrees)) return 'Whole scale';
+    return '${selected.length} intervals';
+  }
+
+  static bool _sameSet(Set<int> a, Set<int> b) =>
+      a.length == b.length && a.containsAll(b);
+
+  /// A neck tall enough for six strings to be comfortably tappable, leaving
+  /// the panel below it a fixed, predictable height.
   double _neckHeight(BuildContext context) {
     final available = MediaQuery.sizeOf(context).height;
-    return (available * 0.30).clamp(170.0, 270.0);
+    return (available * 0.33).clamp(180.0, 290.0);
   }
 }
 
@@ -221,24 +302,14 @@ class _TuningRow extends StatelessWidget {
               color: Colors.white.withValues(alpha: 0.5),
             ),
             const SizedBox(width: 10),
-            Text(
-              'Tuning',
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.5),
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 1.1,
-              ),
-            ),
-            const Spacer(),
 
             // The name and the string layout are stacked rather than set side
             // by side: 'Half Step Down' next to 'Eb Ab Db Gb Bb Eb' is wider
             // than a narrow phone, and letter-spaced note names do not
             // ellipsise into anything readable.
-            Flexible(
+            Expanded(
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     tuning.name,
