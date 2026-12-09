@@ -17,6 +17,10 @@ Scale scaleOf(String root, ScaleMode mode) =>
 ScaleMode major(int rotation) => ScaleMode(ScaleFamily.major, rotation);
 ScaleMode pentatonic(int rotation) =>
     ScaleMode(ScaleFamily.pentatonic, rotation);
+ScaleMode harmonic(int rotation) =>
+    ScaleMode(ScaleFamily.harmonicMinor, rotation);
+ScaleMode melodic(int rotation) =>
+    ScaleMode(ScaleFamily.melodicMinor, rotation);
 
 final ionian = major(0);
 final dorian = major(1);
@@ -28,6 +32,12 @@ final locrian = major(6);
 
 final majorPentatonic = pentatonic(0);
 final minorPentatonic = pentatonic(4);
+
+final harmonicMinor = harmonic(0);
+final phrygianDominant = harmonic(4);
+final melodicMinor = melodic(0);
+final lydianDominant = melodic(3);
+final altered = melodic(6);
 
 void main() {
   group('modes are rotations of their parent', () {
@@ -187,6 +197,115 @@ void main() {
         aMinor.seventhDegrees.map(aMinor.labelAt).toList(),
         ['R', 'b3', '5', 'b7'],
       );
+    });
+  });
+
+  group('harmonic and melodic minor', () {
+    test('harmonic minor is natural minor with the 7th raised', () {
+      expect(harmonicMinor.semitones, [0, 2, 3, 5, 7, 8, 11]);
+      expect(aeolian.semitones, [0, 2, 3, 5, 7, 8, 10]);
+
+      expect(scaleOf('A', harmonicMinor).spelling, 'A B C D E F G#');
+      expect(
+        scaleOf('A', harmonicMinor).degreeLabels,
+        ['R', '2', 'b3', '4', '5', 'b6', '7'],
+      );
+    });
+
+    test('melodic minor is a major scale with a flat 3rd', () {
+      expect(melodicMinor.semitones, [0, 2, 3, 5, 7, 9, 11]);
+      expect(scaleOf('C', melodicMinor).spelling, 'C D Eb F G A B');
+      expect(
+        scaleOf('C', melodicMinor).degreeLabels,
+        ['R', '2', 'b3', '4', '5', '6', '7'],
+      );
+    });
+
+    test('phrygian dominant is the 5th mode of harmonic minor', () {
+      expect(phrygianDominant.semitones, [0, 1, 4, 5, 7, 8, 10]);
+      expect(scaleOf('E', phrygianDominant).spelling, 'E F G# A B C D');
+      // A major 3rd over a flat 2nd — the thing that makes it a dominant
+      // rather than another flavour of Phrygian.
+      expect(
+        scaleOf('E', phrygianDominant).degreeLabels,
+        ['R', 'b2', '3', '4', '5', 'b6', 'b7'],
+      );
+      expect(
+        scaleOf('E', phrygianDominant).parentNote,
+        'Same notes as A harmonic minor',
+      );
+    });
+
+    test('the melodic minor modes jazz is written in', () {
+      // Mixolydian with a sharp 4th.
+      expect(
+        scaleOf('C', lydianDominant).degreeLabels,
+        ['R', '2', '3', '#4', '5', '6', 'b7'],
+      );
+      // Every tension flattened, spelled on seven letters all the same.
+      expect(
+        scaleOf('C', altered).degreeLabels,
+        ['R', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7'],
+      );
+    });
+
+    test('the raised 7th is spelled, even when it needs a double sharp', () {
+      // G# harmonic minor's seventh is an F double sharp: the scale uses
+      // each letter once, and F# is already the... sixth letter's business.
+      expect(scaleOf('G#', harmonicMinor).spelling, 'G# A# B C# D# E F##');
+      expect(scaleOf('Ab', harmonicMinor).spelling, 'Ab Bb Cb Db Eb Fb G');
+    });
+
+    test('a seven-note minor still lays out three notes per string', () {
+      expect(ScaleFamily.harmonicMinor.notesPerString, 3);
+      expect(ScaleFamily.melodicMinor.notesPerString, 3);
+
+      // Twenty frets, as the screen draws: a seven-note scale needs that
+      // much neck for all seven positions to exist at all.
+      final board = Fretboard.fromTuning(TuningMode.standard, fretCount: 20);
+
+      for (final scale in [
+        scaleOf('A', harmonicMinor),
+        scaleOf('C', melodicMinor),
+        scaleOf('E', phrygianDominant),
+      ]) {
+        final shapes = buildScaleShapes(board, scale);
+        expect(shapes.length, 7, reason: scale.name);
+
+        for (final shape in shapes) {
+          expect(shape.notes.length, 18, reason: scale.name);
+          // The augmented 2nd makes these wider than a major-scale shape,
+          // but still a hand's worth of neck rather than a slide up it.
+          expect(shape.maxFret - shape.minFret, lessThanOrEqualTo(6),
+              reason: '${scale.name} shape ${shape.number}');
+        }
+      }
+    });
+  });
+
+  group('the scales offered by name', () {
+    test('each one is the mode it claims to be', () {
+      ScaleMode modeNamed(String name) =>
+          ScaleChoice.all.firstWhere((c) => c.name == name).mode;
+
+      expect(modeNamed('Natural minor'), aeolian);
+      expect(modeNamed('Harmonic minor'), harmonicMinor);
+      expect(modeNamed('Phrygian dominant'), phrygianDominant);
+      expect(modeNamed('Melodic minor'), melodicMinor);
+      expect(modeNamed('Minor pentatonic'), minorPentatonic);
+    });
+
+    test('a named scale is found again from its mode', () {
+      for (final choice in ScaleChoice.all) {
+        expect(ScaleChoice.forMode(choice.mode), choice, reason: choice.name);
+      }
+    });
+
+    test('a mode with no common name is left unnamed', () {
+      // The picker shows its own label for these rather than pretending one
+      // of the named entries is selected.
+      expect(ScaleChoice.forMode(dorian), isNull);
+      expect(ScaleChoice.forMode(harmonic(5)), isNull);
     });
   });
 

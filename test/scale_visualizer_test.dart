@@ -7,6 +7,7 @@ import 'package:guitartuner/view/screens/scale_screen/scale_visualizer_controlle
 import 'package:guitartuner/view/screens/scale_screen/scale_visualizer_view.dart';
 import 'package:guitartuner/view/widgets/scale_page_widget/fretboard_geometry.dart';
 import 'package:guitartuner/view/widgets/scale_page_widget/fretboard_view.dart';
+import 'package:guitartuner/view/widgets/scale_page_widget/scale_picker.dart';
 
 /// A phone, so the layout under test is one that has to fit.
 void usePhone(WidgetTester tester) {
@@ -17,6 +18,25 @@ void usePhone(WidgetTester tester) {
 
 Future<void> openScreen(WidgetTester tester) async {
   await tester.pumpWidget(const MaterialApp(home: ScaleVisualizerScreen()));
+  await tester.pumpAndSettle();
+}
+
+/// Switches the control panel to one of its three tabs.
+Future<void> openTab(WidgetTester tester, String name) async {
+  await tester.tap(find.text(name));
+  await tester.pumpAndSettle();
+}
+
+/// Picks a scale by name from the dropdown.
+///
+/// The name is taken last rather than first because a closed
+/// [DropdownButton] keeps a copy of every entry's label in the tree — only
+/// one is painted, but all of them are findable, and the one in the open
+/// menu is the one a finger would reach.
+Future<void> pickScale(WidgetTester tester, String name) async {
+  await tester.tap(find.byType(ScalePicker));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(name).last);
   await tester.pumpAndSettle();
 }
 
@@ -165,7 +185,7 @@ void main() {
   group('switching scale', () {
     test('a new scale lands on its parent mode and its own positions', () {
       final controller = ScaleVisualizerController();
-      controller.selectFamily(ScaleFamily.pentatonic);
+      controller.selectMode(ScaleFamily.pentatonic.parentMode);
 
       expect(controller.scale.name, 'C Major Pentatonic');
       expect(controller.scale.spelling, 'C D E G A');
@@ -184,7 +204,7 @@ void main() {
       controller.showTriad();
       expect(controller.selectedDegrees, {0, 2, 4});
 
-      controller.selectFamily(ScaleFamily.pentatonic);
+      controller.selectMode(ScaleFamily.pentatonic.parentMode);
       controller.selectMode(ScaleMode(ScaleFamily.pentatonic, 4));
 
       expect(controller.scale.name, 'C Minor Pentatonic');
@@ -202,7 +222,7 @@ void main() {
       // The 7th of C major; the major pentatonic has no seventh at all.
       controller.selectDegrees({6});
 
-      controller.selectFamily(ScaleFamily.pentatonic);
+      controller.selectMode(ScaleFamily.pentatonic.parentMode);
       expect(controller.selectedDegrees, {0});
 
       controller.dispose();
@@ -212,7 +232,7 @@ void main() {
       final controller = ScaleVisualizerController();
       controller.selectShape(6); // the seventh shape
 
-      controller.selectFamily(ScaleFamily.pentatonic);
+      controller.selectMode(ScaleFamily.pentatonic.parentMode);
       expect(controller.shapeIndex, 4, reason: 'clamped to the last box');
       expect(controller.shape, isNotNull);
 
@@ -221,7 +241,7 @@ void main() {
   });
 
   group('screen', () {
-    testWidgets('renders the neck and the controls, with no card above',
+    testWidgets('renders the neck above a tabbed control panel',
         (tester) async {
       usePhone(tester);
       await openScreen(tester);
@@ -230,9 +250,21 @@ void main() {
       // The scale's identity is the app bar now.
       expect(find.text('C Ionian'), findsWidgets);
       expect(find.text('C D E F G A B'), findsOneWidget);
-      expect(find.text('Triad 1·3·5'), findsOneWidget);
 
       // The neck starts within the app bar's reach rather than below a card.
+      expect(tester.getTopLeft(find.byType(FretboardView)).dy, lessThan(120));
+
+      // One tab's controls at a time, and the others still say what they
+      // are set to.
+      expect(find.text('SCALE'), findsOneWidget);
+      expect(find.text('Triad 1·3·5'), findsNothing);
+      expect(find.text('Roots'), findsOneWidget, reason: 'the Highlight tab');
+
+      await openTab(tester, 'Highlight');
+      expect(find.text('Triad 1·3·5'), findsOneWidget);
+      expect(find.text('SCALE'), findsNothing);
+
+      // Switching tabs leaves the neck where it was.
       expect(tester.getTopLeft(find.byType(FretboardView)).dy, lessThan(120));
     });
 
@@ -250,25 +282,62 @@ void main() {
       );
     });
 
-    testWidgets('the dropdown switches to the pentatonic and its boxes',
+    testWidgets('the picker switches to the pentatonic and its boxes',
         (tester) async {
       usePhone(tester);
       await openScreen(tester);
 
-      await tapLabel(tester, 'Major scale');
-      await tapLabel(tester, 'Pentatonic');
+      await pickScale(tester, 'Major pentatonic');
 
       expect(find.text('C Major Pentatonic'), findsWidgets);
       expect(find.text('C D E G A'), findsOneWidget);
-
-      // Five interval chips, five boxes, and no seventh-chord preset to
-      // offer because the scale has no seventh.
-      expect(find.text('7th chord'), findsNothing);
-      expect(find.text('Minor Pentatonic'), findsOneWidget);
+      expect(find.text('Minor Pentatonic'), findsOneWidget, reason: 'box 5');
 
       // The heading has to follow the scale: a pentatonic box is two notes
       // a string, not three.
+      await openTab(tester, 'Position');
       expect(find.text('POSITION · 2 PER STRING'), findsOneWidget);
+
+      // Five interval chips, and no seventh-chord preset to offer because
+      // the scale has no seventh.
+      await openTab(tester, 'Highlight');
+      expect(find.text('7th chord'), findsNothing);
+    });
+
+    testWidgets('the minor scales are reachable by the names they go by',
+        (tester) async {
+      usePhone(tester);
+      await openScreen(tester);
+
+      await pickScale(tester, 'Natural minor');
+      expect(find.text('C Aeolian'), findsWidgets);
+      expect(find.text('C D Eb F G Ab Bb'), findsOneWidget);
+      // Picked by name, but still shown as what it is — the sixth mode of
+      // the major scale.
+      expect(find.text('MODES OF MAJOR'), findsOneWidget);
+
+      await pickScale(tester, 'Harmonic minor');
+      expect(find.text('C Harmonic Minor'), findsWidgets);
+      expect(find.text('C D Eb F G Ab B'), findsOneWidget);
+      expect(find.text('MODES OF HARMONIC MINOR'), findsOneWidget);
+
+      await pickScale(tester, 'Melodic minor');
+      expect(find.text('C Melodic Minor'), findsWidgets);
+      expect(find.text('C D Eb F G A B'), findsOneWidget);
+
+      await pickScale(tester, 'Phrygian dominant');
+      expect(find.text('C Phrygian Dominant'), findsWidgets);
+      expect(find.text('C Db E F G Ab Bb'), findsOneWidget);
+      expect(
+        find.textContaining('Same notes as F harmonic minor'),
+        findsOneWidget,
+      );
+
+      // Seven positions for a seven-note scale, named after the modes they
+      // start on.
+      await openTab(tester, 'Position');
+      expect(find.text('POSITION · 3 PER STRING'), findsOneWidget);
+      expect(find.text('7'), findsOneWidget, reason: 'the seventh position');
     });
 
     testWidgets('the neck follows a new scale whose shape sits elsewhere',
@@ -283,9 +352,7 @@ void main() {
       // Shape 1 of C major starts at the 8th fret.
       final before = tester.getTopLeft(canvas).dx;
 
-      await tapLabel(tester, 'Major scale');
-      await tapLabel(tester, 'Pentatonic');
-      await tapLabel(tester, 'Minor Pentatonic');
+      await pickScale(tester, 'Minor pentatonic');
       await tapLabel(tester, 'A');
       await tester.pumpAndSettle();
 

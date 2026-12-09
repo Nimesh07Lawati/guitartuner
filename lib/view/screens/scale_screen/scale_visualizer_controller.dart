@@ -126,18 +126,13 @@ class ScaleVisualizerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Switches mode, which is also how a whole scale is chosen: picking
+  /// 'Phrygian dominant' from the list is picking the fifth mode of harmonic
+  /// minor, and a change of family is just a change of mode that happens to
+  /// cross into another one.
   void selectMode(ScaleMode value) {
     if (value == _mode) return;
     _mode = value;
-    _rebuildForNewScale();
-    notifyListeners();
-  }
-
-  /// Switches to another scale, landing on its parent mode — the one the
-  /// family is named after, and the only sensible place to arrive.
-  void selectFamily(ScaleFamily value) {
-    if (value == family) return;
-    _mode = value.parentMode;
     _rebuildForNewScale();
     notifyListeners();
   }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../models/scale_family.dart';
 import '../../../models/tuning_mode.dart';
 import '../../widgets/guitar_tuner_page_widget/tuning_mode_selector.dart';
 import '../../widgets/scale_page_widget/control_tabs.dart';
@@ -9,7 +10,7 @@ import '../../widgets/scale_page_widget/mode_selector.dart';
 import '../../widgets/scale_page_widget/neck_status_bar.dart';
 import '../../widgets/scale_page_widget/root_selector.dart';
 import '../../widgets/scale_page_widget/scale_chip.dart';
-import '../../widgets/scale_page_widget/scale_family_dropdown.dart';
+import '../../widgets/scale_page_widget/scale_picker.dart';
 import '../../widgets/scale_page_widget/shape_selector.dart';
 import 'scale_visualizer_controller.dart';
 
@@ -135,7 +136,7 @@ class _ScaleVisualizerScreenState extends State<ScaleVisualizerScreen> {
                   selected: _tab,
                   onSelect: (tab) => setState(() => _tab = tab),
                   values: {
-                    ScaleTab.scale: controller.family.name,
+                    ScaleTab.scale: _scaleLabel(),
                     ScaleTab.position: _positionLabel(),
                     ScaleTab.highlight: _highlightLabel(),
                   },
@@ -190,17 +191,17 @@ class _ScaleVisualizerScreenState extends State<ScaleVisualizerScreen> {
 
   List<Widget> _scaleControls() {
     return [
-      // 'Scale family' rather than 'Scale': the tab is already called Scale,
-      // and this picker chooses the family the modes below belong to.
-      _inset(const ScaleSectionHeader(title: 'Scale family')),
+      _inset(const ScaleSectionHeader(title: 'Scale')),
       _inset(
-        ScaleFamilyDropdown(
-          selected: controller.family,
-          onSelect: controller.selectFamily,
-        ),
+        ScalePicker(selected: controller.mode, onSelect: controller.selectMode),
       ),
       const SizedBox(height: 16),
-      _inset(const ScaleSectionHeader(title: 'Mode')),
+      // Named for the family rather than just 'Mode', because the row is the
+      // answer to "what else is in here" — and after picking natural minor
+      // from the list above, which family that is has stopped being obvious.
+      _inset(
+        ScaleSectionHeader(title: 'Modes of ${controller.family.parentLabel}'),
+      ),
       ModeSelector(
         selected: controller.mode,
         onSelect: controller.selectMode,
@@ -247,6 +248,11 @@ class _ScaleVisualizerScreenState extends State<ScaleVisualizerScreen> {
       ),
     ];
   }
+
+  /// The name the scale goes by, falling back to the mode's own name for
+  /// the modes nobody has a common name for.
+  String _scaleLabel() =>
+      ScaleChoice.forMode(controller.mode)?.name ?? controller.mode.name;
 
   /// 'Whole neck' or '3 of 5' — short enough for a third of the tab strip.
   String _positionLabel() {
