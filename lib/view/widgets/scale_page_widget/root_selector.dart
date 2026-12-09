@@ -47,7 +47,7 @@ class RootSelector extends StatelessWidget {
                 border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
               ),
               child: Text(
-                preferSharps ? '♯ sharps' : '♭ flats',
+                preferSharps ? '# sharps' : 'b flats',
                 style: const TextStyle(
                   color: Color(0xFFF27121),
                   fontSize: 11,

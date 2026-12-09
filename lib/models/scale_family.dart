@@ -55,7 +55,8 @@ class ScaleFamily {
 
   static const major = ScaleFamily(
     name: 'Major scale',
-    description: 'Seven notes. The modes every other scale is measured against.',
+    description:
+        'Seven notes. The modes every other scale is measured against.',
     parentLabel: 'major',
     intervals: [0, 2, 4, 5, 7, 9, 11],
     letterSteps: [0, 1, 2, 3, 4, 5, 6],
@@ -65,9 +66,21 @@ class ScaleFamily {
       ModeInfo('Dorian', '', 'Minor with a natural 6th. Jazzy, hopeful minor.'),
       ModeInfo('Phrygian', '', 'Minor with a flat 2nd. Spanish and dark.'),
       ModeInfo('Lydian', '', 'Major with a sharp 4th. Floating and dreamlike.'),
-      ModeInfo('Mixolydian', 'Dominant', 'Major with a flat 7th. Blues, rock and funk.'),
-      ModeInfo('Aeolian', 'Natural Minor', 'The natural minor scale. Sad and settled.'),
-      ModeInfo('Locrian', '', 'Minor with a flat 2nd and flat 5th. Half-diminished.'),
+      ModeInfo(
+        'Mixolydian',
+        'Dominant',
+        'Major with a flat 7th. Blues, rock and funk.',
+      ),
+      ModeInfo(
+        'Aeolian',
+        'Natural Minor',
+        'The natural minor scale. Sad and settled.',
+      ),
+      ModeInfo(
+        'Locrian',
+        '',
+        'Minor with a flat 2nd and flat 5th. Half-diminished.',
+      ),
     ],
   );
 
@@ -84,22 +97,146 @@ class ScaleFamily {
     letterSteps: [0, 1, 2, 4, 5],
     notesPerString: 2,
     modeInfo: [
-      ModeInfo('Major Pentatonic', 'Box 1',
-          'Major with the 4th and 7th taken out. No wrong notes.'),
-      ModeInfo('Egyptian', 'Suspended',
-          'Open and unresolved — neither major nor minor.'),
-      ModeInfo('Blues Minor', 'Man Gong',
-          'The darkest of the five. Minor with a flat 6th.'),
-      ModeInfo('Blues Major', 'Ritusen',
-          'Bright and folky. Major without the 3rd.'),
-      ModeInfo('Minor Pentatonic', 'Box 5',
-          'The rock and blues workhorse. Five notes that always fit.'),
+      ModeInfo(
+        'Major Pentatonic',
+        'Box 1',
+        'Major with the 4th and 7th taken out. No wrong notes.',
+      ),
+      ModeInfo(
+        'Egyptian',
+        'Suspended',
+        'Open and unresolved — neither major nor minor.',
+      ),
+      ModeInfo(
+        'Blues Minor',
+        'Man Gong',
+        'The darkest of the five. Minor with a flat 6th.',
+      ),
+      ModeInfo(
+        'Blues Major',
+        'Ritusen',
+        'Bright and folky. Major without the 3rd.',
+      ),
+      ModeInfo(
+        'Minor Pentatonic',
+        'Box 5',
+        'The rock and blues workhorse. Five notes that always fit.',
+      ),
+    ],
+  );
+
+  /// Natural minor with the seventh raised a semitone.
+  ///
+  /// The raised seventh is the whole point: it gives a minor key a leading
+  /// tone and a dominant chord, and it leaves an augmented second between
+  /// the flat sixth and the seventh — the step that makes the scale, and its
+  /// fifth mode, sound the way they do.
+  static const harmonicMinor = ScaleFamily(
+    name: 'Harmonic minor',
+    description: 'Natural minor with a raised 7th. Classical, flamenco, metal.',
+    parentLabel: 'harmonic minor',
+    intervals: [0, 2, 3, 5, 7, 8, 11],
+    letterSteps: [0, 1, 2, 3, 4, 5, 6],
+    notesPerString: 3,
+    modeInfo: [
+      ModeInfo(
+        'Harmonic Minor',
+        'Aeolian #7',
+        'Minor with a leading tone. The augmented 2nd is the sound.',
+      ),
+      ModeInfo(
+        'Locrian nat 6',
+        '',
+        'Locrian with the 6th put back. Over a m7b5 going to a minor chord.',
+      ),
+      ModeInfo(
+        'Ionian #5',
+        'Augmented Major',
+        'Major with a sharp 5th. The major chord that will not settle.',
+      ),
+      ModeInfo(
+        'Dorian #4',
+        'Romanian Minor',
+        'Dorian with a raised 4th. Eastern European folk minor.',
+      ),
+      ModeInfo(
+        'Phrygian Dominant',
+        'Spanish',
+        'A major chord with a flat 2nd and flat 6th. Flamenco and metal.',
+      ),
+      ModeInfo(
+        'Lydian #2',
+        '',
+        'Lydian with a raised 2nd. Two augmented seconds, wide and strange.',
+      ),
+      ModeInfo(
+        'Super Locrian bb7',
+        'Altered Diminished',
+        'Everything flattened, including the 7th. The diminished 7th scale.',
+      ),
+    ],
+  );
+
+  /// Minor on the way up: a minor third under a major sixth and seventh.
+  ///
+  /// Written ascending only, which is what a guitarist practising it plays
+  /// and what its modes are built from — the classical descent back through
+  /// natural minor is a melodic convention rather than a different scale
+  /// shape, and the neck has no direction.
+  static const melodicMinor = ScaleFamily(
+    name: 'Melodic minor',
+    description: 'Minor 3rd, major 6th and 7th. The jazz minor and its modes.',
+    parentLabel: 'melodic minor',
+    intervals: [0, 2, 3, 5, 7, 9, 11],
+    letterSteps: [0, 1, 2, 3, 4, 5, 6],
+    notesPerString: 3,
+    modeInfo: [
+      ModeInfo(
+        'Melodic Minor',
+        'Jazz Minor',
+        'A major scale with a flat 3rd. Minor that still resolves upward.',
+      ),
+      ModeInfo(
+        'Dorian b2',
+        'Phrygian nat 6',
+        'Phrygian with a natural 6th. Dark but not heavy.',
+      ),
+      ModeInfo(
+        'Lydian Augmented',
+        '',
+        'Lydian with a sharp 5th. Weightless, no gravity at all.',
+      ),
+      ModeInfo(
+        'Lydian Dominant',
+        'Overtone',
+        'Mixolydian with a sharp 4th. The dominant sound of the blues.',
+      ),
+      ModeInfo(
+        'Mixolydian b6',
+        'Melodic Major',
+        'A dominant chord with a flat 6th. Bittersweet.',
+      ),
+      ModeInfo(
+        'Locrian nat 2',
+        'Half Diminished',
+        'Locrian with a natural 2nd. The scale for a m7b5 chord.',
+      ),
+      ModeInfo(
+        'Altered',
+        'Super Locrian',
+        'Every tension flattened. The altered dominant scale.',
+      ),
     ],
   );
 
   /// Offered in the picker in this order. Adding a scale is a matter of
   /// adding its intervals, its letters and its mode names here.
-  static const List<ScaleFamily> all = [major, pentatonic];
+  static const List<ScaleFamily> all = [
+    major,
+    harmonicMinor,
+    melodicMinor,
+    pentatonic,
+  ];
 
   @override
   bool operator ==(Object other) => other is ScaleFamily && other.name == name;
@@ -172,4 +309,75 @@ class ScaleMode {
 
   @override
   String toString() => name;
+}
+
+/// A scale the picker offers by name.
+///
+/// Every scale here is some mode of some family, and the player should not
+/// have to know which. Natural minor is the sixth mode of the major scale
+/// and Phrygian dominant is the fifth of harmonic minor, but nobody looking
+/// for either of them is thinking in rotations — they are looking for a name
+/// they have been told to practise, and a picker that only lists parent
+/// scales hides both of them one level down.
+///
+/// Picking one here sets the mode; the mode row underneath still shows the
+/// family it came from, so choosing 'Natural minor' also shows where it sits
+/// among the major scale's modes.
+class ScaleChoice {
+  final String name;
+  final String description;
+  final ScaleMode mode;
+
+  const ScaleChoice(this.name, this.description, this.mode);
+
+  ScaleFamily get family => mode.family;
+
+  /// The named scales, common first.
+  static const List<ScaleChoice> all = [
+    ScaleChoice(
+      'Major scale',
+      'Ionian. The scale every other one is measured against.',
+      ScaleMode(ScaleFamily.major, 0),
+    ),
+    ScaleChoice(
+      'Natural minor',
+      'Aeolian. The plain minor scale.',
+      ScaleMode(ScaleFamily.major, 5),
+    ),
+    ScaleChoice(
+      'Harmonic minor',
+      'Minor with a raised 7th. Classical, flamenco, metal.',
+      ScaleMode(ScaleFamily.harmonicMinor, 0),
+    ),
+    ScaleChoice(
+      'Phrygian dominant',
+      'The 5th mode of harmonic minor. Spanish and Middle Eastern.',
+      ScaleMode(ScaleFamily.harmonicMinor, 4),
+    ),
+    ScaleChoice(
+      'Melodic minor',
+      'Minor 3rd, major 6th and 7th. The jazz minor.',
+      ScaleMode(ScaleFamily.melodicMinor, 0),
+    ),
+    ScaleChoice(
+      'Major pentatonic',
+      'Five notes, two per string. No wrong notes.',
+      ScaleMode(ScaleFamily.pentatonic, 0),
+    ),
+    ScaleChoice(
+      'Minor pentatonic',
+      'Box 5 of the pentatonic. The rock and blues workhorse.',
+      ScaleMode(ScaleFamily.pentatonic, 4),
+    ),
+  ];
+
+  /// The named scale [mode] is, or null when it is a mode nobody has a
+  /// common name for — D Dorian, say, which the mode row names perfectly
+  /// well on its own.
+  static ScaleChoice? forMode(ScaleMode mode) {
+    for (final choice in all) {
+      if (choice.mode == mode) return choice;
+    }
+    return null;
+  }
 }
