@@ -80,7 +80,9 @@ class NeckStatusBar extends StatelessWidget {
 
   String _highlightWord() {
     if (selectedDegrees.length != 1) return 'notes';
-    if (selectedDegrees.first == 0) return highlightCount == 1 ? 'root' : 'roots';
+    if (selectedDegrees.first == 0) {
+      return highlightCount == 1 ? 'root' : 'roots';
+    }
     return 'notes';
   }
 

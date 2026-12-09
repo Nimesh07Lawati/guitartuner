@@ -89,8 +89,10 @@ class FretboardGeometry {
     if (fret > fretCount) return null;
 
     final fromBottom = (boardHeight - stringInset) - position.dy;
-    final string =
-        (fromBottom / stringSpacing).round().clamp(0, stringCount - 1);
+    final string = (fromBottom / stringSpacing).round().clamp(
+      0,
+      stringCount - 1,
+    );
 
     return (string: string, fret: fret);
   }

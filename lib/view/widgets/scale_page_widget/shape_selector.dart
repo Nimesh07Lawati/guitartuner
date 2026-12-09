@@ -36,10 +36,19 @@ class ShapeSelector extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        ScaleSectionHeader(title: 'Position · $notesPerString per string'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: kScalePanelInset),
+          child: ScaleSectionHeader(
+            title: 'Position · $notesPerString per string',
+          ),
+        ),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           physics: const BouncingScrollPhysics(),
+          // Padding inside the scroll view rather than around it, so the
+          // first chip lines up with the headings and the last one can still
+          // slide to the edge.
+          padding: const EdgeInsets.symmetric(horizontal: kScalePanelInset),
           child: Row(
             children: [
               Padding(
