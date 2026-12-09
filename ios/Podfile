@@ -1,5 +1,7 @@
-# Uncomment this line to define a global platform for your project
-# platform :ios, '15.0'
+# Pinned because the camera, video_player, share_plus and gal plugins all
+# require iOS 15 or newer; without this the pods resolve against an older
+# deployment target and the build fails.
+platform :ios, '15.0'
 
 # CocoaPods analytics sends network stats synchronously affecting flutter build latency.
 ENV['COCOAPODS_DISABLE_STATS'] = 'true'

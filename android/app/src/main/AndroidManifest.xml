@@ -1,11 +1,54 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 <uses-permission android:name="android.permission.RECORD_AUDIO"/>
-<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.CAMERA" />
+
+    <!--
+      Only for Android 10 and below, where putting the gallery copy into its
+      own album still goes through the legacy storage API. From Android 11
+      the MediaStore handles it with no permission at all, hence the
+      maxSdkVersion cap rather than an unconditional request.
+    -->
+    <!--
+      tools:replace is required: the camera plugin declares this same
+      permission capped at API 28, and the manifest merger refuses to pick
+      between two different caps. 29 is the one that has to win — saving the
+      gallery copy into an album on Android 10 needs it, and the plugin's 28
+      would silently drop the permission on exactly that version.
+    -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29"
+        tools:replace="android:maxSdkVersion" />
+
+    <!--
+      Not required: the tuner, the metronome and the scale visualiser all
+      work on a device with no camera, and only the Record Idea screen needs
+      one. Marking it required would hide the app on Play from anything
+      without a camera for no reason.
+    -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+
+    <!--
+      The camera plugin declares this one with no android:required at all,
+      which defaults to true and would make Play hide the app from any
+      device without a camera — undoing the two lines above. Restated here
+      with tools:replace so the merger takes our answer.
+    -->
+    <uses-feature
+        android:name="android.hardware.camera.any"
+        android:required="false"
+        tools:replace="android:required" />
 
     <application
         android:label="guitartuner"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:fullBackupContent="@xml/full_backup_content"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:requestLegacyExternalStorage="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"

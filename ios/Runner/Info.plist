@@ -26,8 +26,14 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Record Idea films your playing so you can keep a riff with its tempo, time signature and tuning attached.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>This app uses the microphone to detect guitar pitch for accurate tuning.</string>
+	<string>The microphone detects your guitar's pitch for tuning, and records the sound of your playing and the metronome click when you capture an idea.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Saves a copy of a recorded idea to a Guitar Tools album, so your clips survive if the app is removed.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Needed to put saved ideas into their own Guitar Tools album rather than loose among your photos.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

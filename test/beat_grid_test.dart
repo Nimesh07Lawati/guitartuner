@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:guitartuner/view/screens/metronome_screen/metronome_controller.dart';
+import 'package:guitartuner/utils/metronome_engine.dart';
 
 Duration ms(int value) => Duration(milliseconds: value);
 
