@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Backup and transfer rules for Android 12 and above.
+
+  Cloud backup excludes the idea journal, for the 25 MB reason explained in
+  full_backup_content.xml.
+
+  Device-to-device transfer deliberately does NOT exclude it. That path has
+  no size cap, and moving the journal — videos and sidecars together — to a
+  new phone is exactly what this feature wants, so it is left included.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="app_flutter/ideas" />
+    </cloud-backup>
+</data-extraction-rules>

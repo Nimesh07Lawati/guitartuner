@@ -14,7 +14,11 @@ class FretboardGeometry {
   final int stringCount;
 
   /// Width of the open-string column, left of the nut.
-  final double nutColumnWidth;
+  ///
+  /// Null means "stay in proportion with [fretWidth]", which is what every
+  /// caller wants now that the neck is zoomable — a nut column pinned at 40
+  /// while the frets shrank to 23 would swallow a quarter of the screen.
+  final double? _nutColumnWidth;
 
   final double fretWidth;
 
@@ -28,13 +32,47 @@ class FretboardGeometry {
     required this.fretCount,
     required this.stringCount,
     required this.boardHeight,
-    this.nutColumnWidth = 40,
-    this.fretWidth = 56,
+    double? nutColumnWidth,
+    this.fretWidth = defaultFretWidth,
     this.stringInset = 18,
-  });
+  }) : _nutColumnWidth = nutColumnWidth;
 
   /// Strip under the neck holding the fret numbers.
   static const double fretNumberStrip = 22;
+
+  /// A comfortable fret at arm's length, and the width the neck was drawn at
+  /// before it could be zoomed.
+  static const double defaultFretWidth = 56;
+
+  /// The open-string column in proportion to a fret: five sevenths of one.
+  ///
+  /// Written as a multiply-then-divide rather than a decimal constant so
+  /// that [defaultFretWidth] yields exactly the 40 this was hard-coded to
+  /// before the neck could be zoomed.
+  double get nutColumnWidth => _nutColumnWidth ?? fretWidth * 5 / 7;
+
+  /// The fret width at which a whole neck of [fretCount] frets — open-string
+  /// column included — exactly fills [available].
+  ///
+  /// This is what makes the neck fit a phone without scrolling: the painted
+  /// width is `nutColumnWidth + fretCount * fretWidth`, and with the nut
+  /// column in proportion that is `fretWidth * (fretCount + 5/7)`, so
+  /// filling a given width is one division.
+  static double fretWidthToFill(double available, int fretCount) {
+    if (fretCount <= 0 || available <= 0) return defaultFretWidth;
+    return available * 7 / (fretCount * 7 + 5);
+  }
+
+  /// Smallest dot that can be written inside.
+  ///
+  /// A label is drawn at about 0.7 of the radius, so below this it is under
+  /// 8 logical pixels and 'Bb' stops being a word and becomes a smudge.
+  /// Whole-neck view sits below it deliberately: at that size the colours
+  /// carry the shape, and a tap still names any note.
+  static const double minRadiusForLabel = 11;
+
+  /// Whether a note dot is big enough to write in.
+  bool get hasRoomForLabels => noteRadius >= minRadiusForLabel;
 
   double get width => nutColumnWidth + fretCount * fretWidth;
 

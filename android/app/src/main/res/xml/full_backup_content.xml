@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Auto Backup rules for Android 11 and below.
+
+  The idea journal is deliberately kept out of cloud backup. Auto Backup
+  allows an app 25 MB in total, and a single minute of 720p video is around
+  60 MB, so including it would not back the clips up — it would make the
+  whole app's backup fail, taking everything else with it.
+
+  Clips survive an uninstall by way of the "also save to gallery" copy
+  instead, which goes to the shared photo library and is backed up by
+  Google Photos or whatever else the player already uses.
+
+  The path is `app_flutter/ideas` under the `root` domain, not the `file`
+  domain: path_provider's getApplicationDocumentsDirectory() is
+  Context.getDir("flutter"), which Android places at
+  <dataDir>/app_flutter — a sibling of files/, not a child of it.
+-->
+<full-backup-content>
+    <exclude domain="root" path="app_flutter/ideas" />
+</full-backup-content>
