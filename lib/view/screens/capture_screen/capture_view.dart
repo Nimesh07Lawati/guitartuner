@@ -99,10 +99,25 @@ class _CaptureScreenState extends State<CaptureScreen>
     }
 
     if (!controller.isPreviewReady) {
-      return const ColoredBox(
-        color: Color(0xFF0A0A0A),
+      return ColoredBox(
+        color: const Color(0xFF0A0A0A),
         child: Center(
-          child: CircularProgressIndicator(color: Color(0xFFF27121)),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator(color: Color(0xFFF27121)),
+              // Named, because a lens change takes long enough on some
+              // phones that an unexplained blank screen reads as a crash.
+              if (controller.isSwitchingLens)
+                const Padding(
+                  padding: EdgeInsets.only(top: 16),
+                  child: Text(
+                    'Switching camera…',
+                    style: TextStyle(color: Colors.white70, fontSize: 13),
+                  ),
+                ),
+            ],
+          ),
         ),
       );
     }

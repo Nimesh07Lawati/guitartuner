@@ -16,6 +16,14 @@ import '../../../utils/gallery_exporter.dart';
 import '../../../utils/idea_repository.dart';
 import '../../../utils/metronome_engine.dart';
 
+/// Asks the system about the camera and the microphone.
+///
+/// A seam, so the first-grant sequence — prompt, app backgrounded by the
+/// system dialog, app resumed, grant arrives — can be tested. That sequence
+/// is where two concurrent camera opens used to come from, and it is not
+/// reproducible against the real permission plugin in a test.
+typedef AccessProbe = Future<CaptureAccess> Function({required bool prompt});
+
 /// What the capture screen is currently able to do.
 enum CaptureStage {
   /// Asking for permissions, or waiting for the camera to come up.
@@ -59,11 +67,13 @@ class CaptureController extends ChangeNotifier {
     this.quality = CaptureQuality.standard,
     Stopwatch? takeClock,
     DateTime Function()? now,
+    AccessProbe? probeAccess,
   }) : _session = session,
        _repository = repository,
        _exporter = exporter,
        _takeClock = takeClock ?? Stopwatch(),
-       _now = now ?? DateTime.now {
+       _now = now ?? DateTime.now,
+       _probeAccess = probeAccess ?? askSystemForAccess {
     _engine = MetronomeEngine(onChange: _onEngineChanged, onBeat: _onBeat);
     _session.onUnexpectedStop = _onUnexpectedStop;
   }
@@ -86,6 +96,7 @@ class CaptureController extends ChangeNotifier {
   final GalleryExporter _exporter;
   final Stopwatch _takeClock;
   final DateTime Function() _now;
+  final AccessProbe _probeAccess;
 
   final CaptureQuality quality;
 
@@ -132,6 +143,30 @@ class CaptureController extends ChangeNotifier {
   DateTime? _takeStartedAt;
   bool _disposed = false;
 
+  /// True for the moment a lens change takes.
+  ///
+  /// Needed because the plugin goes on reporting itself initialized while it
+  /// closes one lens and opens the other, so nothing below can tell that the
+  /// preview's texture has been destroyed underneath it. Drawing the preview
+  /// through that gap is what produced a black rectangle instead of a
+  /// picture.
+  bool _isSwitchingLens = false;
+
+  /// The camera open currently in flight, if any.
+  ///
+  /// Two opens at once is not a theoretical hazard: each one releases the
+  /// camera before claiming it, so the second tears down what the first just
+  /// stood up and the screen is left pointed at a camera that is gone. This
+  /// makes a second caller wait for the first rather than start its own.
+  Future<void>? _opening;
+
+  /// True while a system permission dialog is up.
+  ///
+  /// The dialog backgrounds the app, which is indistinguishable from the
+  /// player leaving — except that it is not one, and reacting to it is what
+  /// produced the duplicate open on the very first grant.
+  bool _isAskingPermission = false;
+
   int get bpm => _engine.bpm;
   int get timeSignature => _engine.timeSignature;
   bool get isClickSounding => _engine.isPlaying;
@@ -141,13 +176,24 @@ class CaptureController extends ChangeNotifier {
   bool get isRecording => stage == CaptureStage.recording;
   bool get isBusy => stage == CaptureStage.saving;
 
-  /// Whether the lens can be changed right now. Never mid-take: no camera
-  /// platform can swap sensors without ending the file.
+  /// Whether the lens can be changed right now.
+  ///
+  /// Never mid-take: no camera platform can swap sensors without ending the
+  /// file. Nor while a previous switch is still landing, which is what stops
+  /// an impatient double-tap from tearing the camera down twice over.
   bool get canFlipLens =>
-      stage == CaptureStage.ready && _session.availableLenses.length > 1;
+      stage == CaptureStage.ready &&
+      !_isSwitchingLens &&
+      _session.availableLenses.length > 1;
 
   LensDirection get lens => _session.lens ?? LensDirection.back;
-  bool get isPreviewReady => _session.isInitialized;
+
+  /// Whether there is a live picture to draw.
+  bool get isPreviewReady => !_isSwitchingLens && _session.isInitialized;
+
+  /// Whether a lens change is in flight, so the screen can say so rather
+  /// than just going blank.
+  bool get isSwitchingLens => _isSwitchingLens;
   Widget Function() get buildPreview => _session.buildPreview;
 
   /// How many clicks will be counted in before the music is meant to start:
@@ -185,6 +231,23 @@ class CaptureController extends ChangeNotifier {
   }
 
   Future<void> _openCamera() async {
+    final inFlight = _opening;
+    if (inFlight != null) {
+      await inFlight;
+      return;
+    }
+
+    final opening = _attemptOpenCamera();
+    _opening = opening;
+
+    try {
+      await opening;
+    } finally {
+      if (_opening == opening) _opening = null;
+    }
+  }
+
+  Future<void> _attemptOpenCamera() async {
     try {
       await _session.open(quality: quality);
       if (_disposed) return;
@@ -211,6 +274,21 @@ class CaptureController extends ChangeNotifier {
   /// has no click in it and no guitar either — so there is nothing to offer
   /// a player who grants only one of them.
   Future<bool> _ensureAccess({required bool prompt}) async {
+    if (prompt) _isAskingPermission = true;
+
+    try {
+      access = await _probeAccess(prompt: prompt);
+    } finally {
+      if (prompt) _isAskingPermission = false;
+    }
+
+    return access == CaptureAccess.granted;
+  }
+
+  /// The real thing: the camera and the microphone, asked for together.
+  static Future<CaptureAccess> askSystemForAccess({
+    required bool prompt,
+  }) async {
     final statuses = prompt
         ? await [Permission.camera, Permission.microphone].request()
         : {
@@ -218,8 +296,7 @@ class CaptureController extends ChangeNotifier {
             Permission.microphone: await Permission.microphone.status,
           };
 
-    access = _verdictFor(statuses.values);
-    return access == CaptureAccess.granted;
+    return _verdictFor(statuses.values);
   }
 
   /// The worse of the two answers, since both are needed.
@@ -273,11 +350,22 @@ class CaptureController extends ChangeNotifier {
   Future<void> flipLens() async {
     if (!canFlipLens) return;
 
+    // Published before the await, not after. The screen has to stop drawing
+    // the preview *while* the lens is changing, because that is the window
+    // in which its texture no longer exists.
+    _isSwitchingLens = true;
+    error = null;
+    _notify();
+
     try {
       await _session.flip();
     } on CaptureException catch (failure) {
+      if (_disposed) return;
       error = failure.message;
     }
+
+    if (_disposed) return;
+    _isSwitchingLens = false;
     _notify();
   }
 
@@ -563,6 +651,14 @@ class CaptureController extends ChangeNotifier {
   /// A real interruption that inactive does cover — an incoming call seizing
   /// the camera — arrives through [_onUnexpectedStop] anyway.
   Future<void> handleLifecycle(AppLifecycleState state) async {
+    // A system permission dialog backgrounds the app, and on the very first
+    // grant it does so while `open()` is still parked waiting for the
+    // answer. Treating that as the player leaving meant releasing the camera
+    // and then racing to re-acquire it from two places at once. The dialog
+    // is sitting on top of our own screen, not a trip away from it, so the
+    // right response is none at all.
+    if (_isAskingPermission) return;
+
     switch (state) {
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
@@ -597,6 +693,13 @@ class CaptureController extends ChangeNotifier {
 
   Future<void> _reacquireCamera() async {
     if (_disposed || _session.isInitialized) return;
+
+    // Already being dealt with. Without this, a resume arriving while the
+    // camera is coming up queues a second open behind the first.
+    if (_opening != null) {
+      await _opening;
+      return;
+    }
 
     if (access != CaptureAccess.granted) {
       await refreshAccess();

@@ -40,6 +40,16 @@ Future<void> pickScale(WidgetTester tester, String name) async {
   await tester.pumpAndSettle();
 }
 
+/// The painted neck itself, by key: the zoom controls sit over it and paint
+/// layers of their own, so "the CustomPaint in the fretboard" is ambiguous.
+final Finder neckCanvas = find.byKey(FretboardView.neckKey);
+
+/// One press of the neck's zoom-in button.
+Future<void> zoomIn(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('Zoom in'));
+  await tester.pumpAndSettle();
+}
+
 Future<void> tapLabel(WidgetTester tester, String label) async {
   final finder = find.text(label).first;
   await tester.ensureVisible(finder);
@@ -340,30 +350,213 @@ void main() {
       expect(find.text('7'), findsOneWidget, reason: 'the seventh position');
     });
 
-    testWidgets('the neck follows a new scale whose shape sits elsewhere',
+    testWidgets('the whole neck fits the screen with nothing to scroll',
         (tester) async {
       usePhone(tester);
       await openScreen(tester);
 
-      final canvas = find.descendant(
-        of: find.byType(FretboardView),
-        matching: find.byType(CustomPaint),
+      final board = tester.getSize(find.byType(FretboardView));
+      final painted = tester.getSize(neckCanvas);
+
+      expect(
+        painted.width,
+        closeTo(board.width, 0.5),
+        reason: 'the painted neck is sized to the space it has, so all '
+            '${ScaleVisualizerController.fretCount} frets are in view at once',
       );
+      expect(
+        tester.getTopLeft(neckCanvas).dx,
+        closeTo(tester.getTopLeft(find.byType(FretboardView)).dx, 0.5),
+        reason: 'and it sits flush, with nothing slid off to the left',
+      );
+    });
+
+    testWidgets('a new scale does not move the fitted neck', (tester) async {
+      usePhone(tester);
+      await openScreen(tester);
+
+      final before = tester.getTopLeft(neckCanvas).dx;
+
+      await pickScale(tester, 'Minor pentatonic');
+      await tapLabel(tester, 'A');
+      await tester.pumpAndSettle();
+
+      expect(find.text('A Minor Pentatonic'), findsWidgets);
+      expect(find.textContaining('Frets 5\u20138'), findsOneWidget);
+      expect(
+        tester.getTopLeft(neckCanvas).dx,
+        closeTo(before, 0.5),
+        reason: 'the position is already in front of the player, so moving '
+            'the neck would be motion for its own sake',
+      );
+    });
+
+    testWidgets('zooming in makes the neck wider than the screen',
+        (tester) async {
+      usePhone(tester);
+      await openScreen(tester);
+
+      final board = tester.getSize(find.byType(FretboardView));
+      expect(tester.getSize(neckCanvas).width, closeTo(board.width, 0.5));
+
+      await zoomIn(tester);
+
+      expect(
+        tester.getSize(neckCanvas).width,
+        greaterThan(board.width),
+        reason: 'zoomed in, there is more neck than screen',
+      );
+      expect(find.text('Fit the whole neck'), findsNothing);
+    });
+
+    testWidgets('the neck follows a new scale once zoomed in', (tester) async {
+      usePhone(tester);
+      await openScreen(tester);
+
+      // Zoomed in far enough that the 8th fret and the 5th cannot both be
+      // on screen, so following the selection means something again.
+      await zoomIn(tester);
+      await zoomIn(tester);
+
       // Shape 1 of C major starts at the 8th fret.
-      final before = tester.getTopLeft(canvas).dx;
+      final before = tester.getTopLeft(neckCanvas).dx;
 
       await pickScale(tester, 'Minor pentatonic');
       await tapLabel(tester, 'A');
       await tester.pumpAndSettle();
 
       // Still "shape 1", but now at the 5th fret — the neck must have moved.
-      expect(find.text('A Minor Pentatonic'), findsWidgets);
       expect(find.textContaining('Frets 5\u20138'), findsOneWidget);
       expect(
-        tester.getTopLeft(canvas).dx,
+        tester.getTopLeft(neckCanvas).dx,
         isNot(closeTo(before, 1)),
-        reason: 'the canvas should have scrolled to the new position',
+        reason: 'the neck should have slid to the new position',
       );
+    });
+
+    testWidgets('fit returns the whole neck in one press', (tester) async {
+      usePhone(tester);
+      await openScreen(tester);
+
+      final board = tester.getSize(find.byType(FretboardView));
+
+      await zoomIn(tester);
+      await zoomIn(tester);
+      expect(tester.getSize(neckCanvas).width, greaterThan(board.width));
+
+      await tester.tap(find.byTooltip('Fit the whole neck'));
+      await tester.pumpAndSettle();
+
+      expect(tester.getSize(neckCanvas).width, closeTo(board.width, 0.5));
+      expect(
+        tester.getTopLeft(neckCanvas).dx,
+        closeTo(tester.getTopLeft(find.byType(FretboardView)).dx, 0.5),
+        reason: 'and slid back flush, not left part way along the neck',
+      );
+    });
+
+    testWidgets('pinching the neck zooms it', (tester) async {
+      usePhone(tester);
+      await openScreen(tester);
+
+      final board = tester.getSize(find.byType(FretboardView));
+      expect(tester.getSize(neckCanvas).width, closeTo(board.width, 0.5));
+
+      // Two fingers drawn apart. There is no scroll view behind this any
+      // more precisely so that this gesture has nobody to argue with.
+      final centre = tester.getCenter(find.byType(FretboardView));
+      final left = await tester.startGesture(centre - const Offset(24, 0));
+      final right = await tester.startGesture(centre + const Offset(24, 0));
+      await tester.pump();
+
+      await left.moveBy(const Offset(-70, 0));
+      await right.moveBy(const Offset(70, 0));
+      await tester.pump();
+
+      await left.up();
+      await right.up();
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.getSize(neckCanvas).width,
+        greaterThan(board.width),
+        reason: 'spreading two fingers should have magnified the neck',
+      );
+      expect(find.byTooltip('Fit the whole neck'), findsOneWidget);
+    });
+
+    testWidgets('a zoomed neck can be dragged along', (tester) async {
+      usePhone(tester);
+      await openScreen(tester);
+
+      await zoomIn(tester);
+      await zoomIn(tester);
+      final before = tester.getTopLeft(neckCanvas).dx;
+
+      // Dragged towards the nut, which is to the right.
+      await tester.drag(find.byType(FretboardView), const Offset(80, 0));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.getTopLeft(neckCanvas).dx,
+        greaterThan(before),
+        reason: 'one finger pans once there is more neck than screen',
+      );
+    });
+
+    testWidgets('the fitted neck has nowhere to be dragged to',
+        (tester) async {
+      usePhone(tester);
+      await openScreen(tester);
+
+      final before = tester.getTopLeft(neckCanvas).dx;
+
+      await tester.drag(find.byType(FretboardView), const Offset(-120, 0));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.getTopLeft(neckCanvas).dx,
+        closeTo(before, 0.5),
+        reason: 'the whole neck is already in view, so a drag must not be '
+            'able to slide the first frets off the edge',
+      );
+    });
+
+    testWidgets('a note still names itself when the neck is zoomed and slid',
+        (tester) async {
+      usePhone(tester);
+      await openScreen(tester);
+
+      await zoomIn(tester);
+
+      // The neck has been magnified and slid, so a tap has to be translated
+      // by both before it can be resolved to a string and a fret. This is
+      // that arithmetic, end to end.
+      final origin = tester.getTopLeft(neckCanvas);
+      final painted = tester.getSize(neckCanvas);
+      final geometry = FretboardGeometry(
+        fretCount: ScaleVisualizerController.fretCount,
+        stringCount: 6,
+        boardHeight: painted.height - FretboardGeometry.fretNumberStrip,
+        fretWidth: FretboardGeometry.fretWidthToFill(
+          painted.width,
+          ScaleVisualizerController.fretCount,
+        ),
+      );
+
+      final target = origin + Offset(geometry.noteX(8), geometry.stringY(0));
+      final board = tester.getRect(find.byType(FretboardView));
+      expect(
+        board.contains(target),
+        isTrue,
+        reason: 'the 8th fret should still be on screen at this zoom',
+      );
+
+      await tester.tapAt(target);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Root of C Ionian'), findsOneWidget);
+      expect(find.textContaining('string 6, fret 8'), findsOneWidget);
     });
 
     testWidgets('tapping the neck names the note', (tester) async {
@@ -375,16 +568,18 @@ void main() {
       // The painted neck is addressed through the same geometry that drew
       // it, offset by wherever the scroll view has put the canvas. Tapping a
       // blind point on the neck would mostly land between the scale's notes.
-      final canvas = find.descendant(
-        of: find.byType(FretboardView),
-        matching: find.byType(CustomPaint),
-      );
-      final origin = tester.getTopLeft(canvas);
-      final painted = tester.getSize(canvas);
+      final origin = tester.getTopLeft(neckCanvas);
+      final painted = tester.getSize(neckCanvas);
+      // Sized to fit, so the fret width is whatever the screen allowed
+      // rather than the fixed width the neck used to be drawn at.
       final geometry = FretboardGeometry(
         fretCount: ScaleVisualizerController.fretCount,
         stringCount: 6,
         boardHeight: painted.height - FretboardGeometry.fretNumberStrip,
+        fretWidth: FretboardGeometry.fretWidthToFill(
+          painted.width,
+          ScaleVisualizerController.fretCount,
+        ),
       );
 
       // C at the 8th fret of the low E string: the root the opening shape

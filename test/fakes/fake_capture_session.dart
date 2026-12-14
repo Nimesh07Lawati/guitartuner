@@ -15,7 +15,10 @@ class FakeCaptureSession implements CaptureSession {
     this.failOnOpen,
     this.failOnStart,
     this.failOnStop,
+    this.failOnFlip,
     this.startDelay = Duration.zero,
+    this.flipDelay = Duration.zero,
+    this.openDelay = Duration.zero,
   });
 
   final Set<LensDirection> lenses;
@@ -24,10 +27,19 @@ class FakeCaptureSession implements CaptureSession {
   final CaptureException? failOnOpen;
   final CaptureException? failOnStart;
   final CaptureException? failOnStop;
+  final CaptureException? failOnFlip;
 
   /// Stands in for the camera's real 100-500ms startup, so a test can check
   /// what happens to a screen disposed in the middle of it.
   final Duration startDelay;
+
+  /// Stands in for the real teardown-and-reopen of a lens change, so a test
+  /// can look at the screen while the switch is still in flight.
+  final Duration flipDelay;
+
+  /// Stands in for the camera taking a moment to come up, so a test can get
+  /// a second open in while the first is still running.
+  final Duration openDelay;
 
   /// Every call, in order, as `'open'`, `'startRecording'` and so on.
   final List<String> calls = [];
@@ -66,6 +78,7 @@ class FakeCaptureSession implements CaptureSession {
     CaptureQuality quality = CaptureQuality.standard,
   }) async {
     calls.add('open');
+    if (openDelay > Duration.zero) await Future<void>.delayed(openDelay);
     if (failOnOpen != null) throw failOnOpen!;
 
     _initialized = true;
@@ -80,12 +93,21 @@ class FakeCaptureSession implements CaptureSession {
         'The camera cannot be switched in the middle of a take.',
       );
     }
-    _lens = lenses.firstWhere(
+
+    final next = lenses.firstWhere(
       (direction) => direction != _lens,
       orElse: () => throw const CaptureException(
         'This device has only one camera.',
       ),
     );
+
+    // Still reporting itself initialized throughout, which is what the real
+    // plugin does and the reason the controller has to track the switch
+    // itself.
+    if (flipDelay > Duration.zero) await Future<void>.delayed(flipDelay);
+
+    if (failOnFlip != null) throw failOnFlip!;
+    _lens = next;
   }
 
   @override

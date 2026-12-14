@@ -107,4 +107,160 @@ void main() {
       );
     });
   });
+
+  group('fitting the neck to the screen', () {
+    test('the painted neck ends up exactly as wide as the space given', () {
+      for (final available in [280.0, 360.0, 412.0, 820.0]) {
+        for (final frets in [12, 15, 17, 22]) {
+          final fitted = FretboardGeometry(
+            fretCount: frets,
+            stringCount: 6,
+            boardHeight: 180,
+            fretWidth: FretboardGeometry.fretWidthToFill(available, frets),
+          );
+
+          expect(
+            fitted.width,
+            closeTo(available, 0.001),
+            reason: 'a $frets-fret neck in ${available}px',
+          );
+        }
+      }
+    });
+
+    test('the open-string column stays in proportion with the frets', () {
+      const fitted = FretboardGeometry(
+        fretCount: 15,
+        stringCount: 6,
+        boardHeight: 180,
+        fretWidth: 21,
+      );
+
+      expect(fitted.nutColumnWidth, closeTo(15, 0.001));
+    });
+
+    test('the default width still gives the 40px column it always did', () {
+      const defaulted = FretboardGeometry(
+        fretCount: 15,
+        stringCount: 6,
+        boardHeight: 180,
+      );
+
+      expect(defaulted.fretWidth, 56);
+      expect(defaulted.nutColumnWidth, 40);
+    });
+
+    test('an explicit column width still wins', () {
+      const pinned = FretboardGeometry(
+        fretCount: 15,
+        stringCount: 6,
+        boardHeight: 180,
+        fretWidth: 21,
+        nutColumnWidth: 33,
+      );
+
+      expect(pinned.nutColumnWidth, 33);
+    });
+
+    test('a degenerate size falls back rather than dividing by zero', () {
+      expect(FretboardGeometry.fretWidthToFill(0, 15), greaterThan(0));
+      expect(FretboardGeometry.fretWidthToFill(360, 0), greaterThan(0));
+      expect(FretboardGeometry.fretWidthToFill(-10, 15), greaterThan(0));
+    });
+
+    test('zooming scales the neck by the factor asked for', () {
+      const available = 360.0;
+      final fitWidth = FretboardGeometry.fretWidthToFill(available, 15);
+
+      final zoomed = FretboardGeometry(
+        fretCount: 15,
+        stringCount: 6,
+        boardHeight: 180,
+        fretWidth: fitWidth * 2.5,
+      );
+
+      // What makes the view's offset arithmetic work: at zoom z the painted
+      // neck is exactly z times the viewport, so the slack to pan through is
+      // viewport * (z - 1).
+      expect(zoomed.width, closeTo(available * 2.5, 0.001));
+    });
+  });
+
+  group('labels', () {
+    test('a dot is only written in once it is big enough to read', () {
+      // Fitted on a phone: fifteen frets across 360px.
+      final fitted = FretboardGeometry(
+        fretCount: 15,
+        stringCount: 6,
+        boardHeight: 180,
+        fretWidth: FretboardGeometry.fretWidthToFill(360, 15),
+      );
+
+      expect(fitted.noteRadius, lessThan(FretboardGeometry.minRadiusForLabel));
+      expect(
+        fitted.hasRoomForLabels,
+        isFalse,
+        reason: 'at whole-neck size the colours carry the shape; a name '
+            'would be an unreadable smudge',
+      );
+    });
+
+    test('zoomed in, the names come back', () {
+      final zoomed = FretboardGeometry(
+        fretCount: 15,
+        stringCount: 6,
+        boardHeight: 180,
+        fretWidth: FretboardGeometry.fretWidthToFill(360, 15) * 2,
+      );
+
+      expect(zoomed.hasRoomForLabels, isTrue);
+    });
+
+    test('the neck as it was drawn before zooming still carries labels', () {
+      const defaulted = FretboardGeometry(
+        fretCount: 15,
+        stringCount: 6,
+        boardHeight: 180,
+      );
+
+      expect(defaulted.hasRoomForLabels, isTrue);
+    });
+  });
+
+  group('hit testing a fitted neck', () {
+    // The squeezed geometry is the one a tap actually has to resolve against
+    // now, so the arithmetic is checked at that size rather than only at the
+    // comfortable one.
+    final fitted = FretboardGeometry(
+      fretCount: 15,
+      stringCount: 6,
+      boardHeight: 180,
+      fretWidth: FretboardGeometry.fretWidthToFill(360, 15),
+    );
+
+    test('every fret resolves to itself', () {
+      for (var fret = 0; fret <= 15; fret++) {
+        final hit = fitted.hitTest(
+          Offset(fitted.noteX(fret), fitted.stringY(3)),
+        );
+
+        expect(hit?.fret, fret, reason: 'fret $fret');
+        expect(hit?.string, 3);
+      }
+    });
+
+    test('every string resolves to itself', () {
+      for (var string = 0; string < 6; string++) {
+        final hit = fitted.hitTest(
+          Offset(fitted.noteX(7), fitted.stringY(string)),
+        );
+
+        expect(hit?.string, string, reason: 'string $string');
+      }
+    });
+
+    test('a tap past the last fret still misses', () {
+      expect(fitted.hitTest(Offset(fitted.width + 1, 90)), isNull);
+    });
+  });
 }

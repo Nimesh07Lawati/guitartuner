@@ -383,6 +383,41 @@ Added after the fact. The plan was followed as written except where noted.
   ratio ties card height to card width, and on a 320dp phone that produced
   105dp-tall cards whose text overflowed — the same density failure §7 was
   trying to avoid. `mainAxisExtent` is width-independent.
+- **The system permission dialog must not be treated as the app being
+  backgrounded.** On the very first grant it goes up while `open()` is still
+  awaiting the answer, so `access` is still `pending` when the dialog's
+  backgrounding fires `paused` and its dismissal fires `resumed`. The resume
+  went and checked permissions itself, found them granted, and opened the
+  camera — then the original request returned and opened it again. Since
+  each open releases the camera before claiming it, the second tore down the
+  first, which showed up as "the camera is not available" over a black
+  preview, on the first grant only. Fixed with two independent guards, both
+  verified to fail the suite when removed: `handleLifecycle` ignores
+  everything while a prompt is up, and `_openCamera` is single-flight.
+  `CaptureController` takes an `AccessProbe` so this sequence is testable;
+  it is not reproducible against the real permission plugin.
+
+- **Switching lenses must reuse the open `CameraController`, via
+  `setDescription`.** The first attempt built a second controller and
+  initialised it before disposing the first, which left two capture sessions
+  contending for the camera; the new lens came up with no frames, so the
+  front camera was a black rectangle. `setDescription` is the plugin's own
+  switch path and closes the platform camera before opening the other lens.
+  Do not "simplify" this back into constructing a new controller.
+  Separately, the plugin keeps reporting `value.isInitialized == true`
+  throughout the switch, so `CaptureController` tracks `isSwitchingLens`
+  itself and hides the preview — otherwise the screen draws a texture that
+  has already been destroyed.
+
+- **`privacy-policy.html` was rewritten, not appended to.** It previously
+  claimed the app "does not record, save, upload, or share any audio", which
+  the capture feature makes false — the §8 App Store review risk. It now
+  separates the tuner's on-device pitch analysis from idea capture, and
+  covers the camera, what the sidecar stores, the gallery copy outliving both
+  deletion and uninstall, and the Android/iOS backup difference. The Play
+  Data Safety and App Store privacy answers are still outstanding, and the
+  contact address in the policy is still an `example.com` placeholder.
+
 - **"Export all" is a share sheet, not a file write.** §7 asks for clips and
   sidecars to be written out; with no file-picker dependency, handing both
   halves to the share sheet is the route off the device.

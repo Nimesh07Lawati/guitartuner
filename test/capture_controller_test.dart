@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:guitartuner/models/capture_access.dart';
 import 'package:guitartuner/models/lens_direction.dart';
 import 'package:guitartuner/utils/capture_session.dart';
 import 'package:guitartuner/utils/idea_repository.dart';
@@ -84,6 +86,104 @@ void main() {
 
       await controller.flipLens();
       expect(controller.lens, LensDirection.front);
+    });
+
+    test('the preview is hidden while the lens is changing', () async {
+      final slow = FakeCaptureSession(
+        flipDelay: const Duration(milliseconds: 20),
+      );
+      final switching = CaptureController(
+        session: slow,
+        repository: repository,
+      );
+      addTearDown(switching.dispose);
+
+      await slow.open();
+      switching.stage = CaptureStage.ready;
+      expect(switching.isPreviewReady, isTrue);
+
+      final flipping = switching.flipLens();
+
+      // The regression this guards: the plugin keeps reporting itself
+      // initialized while it tears one lens down and brings the other up,
+      // so without this the screen goes on drawing a texture that no longer
+      // exists — a black rectangle where the picture should be.
+      expect(slow.isInitialized, isTrue, reason: 'the session still claims it');
+      expect(switching.isPreviewReady, isFalse);
+      expect(switching.isSwitchingLens, isTrue);
+
+      await flipping;
+
+      expect(switching.isPreviewReady, isTrue);
+      expect(switching.isSwitchingLens, isFalse);
+      expect(switching.lens, LensDirection.front);
+    });
+
+    test('a second tap mid-switch does not tear the camera down twice',
+        () async {
+      final slow = FakeCaptureSession(
+        flipDelay: const Duration(milliseconds: 20),
+      );
+      final switching = CaptureController(
+        session: slow,
+        repository: repository,
+      );
+      addTearDown(switching.dispose);
+
+      await slow.open();
+      switching.stage = CaptureStage.ready;
+
+      final first = switching.flipLens();
+      expect(switching.canFlipLens, isFalse);
+      final second = switching.flipLens();
+      await Future.wait([first, second]);
+
+      expect(slow.calls.where((call) => call == 'flip').length, 1);
+      expect(switching.lens, LensDirection.front);
+    });
+
+    test('a switch that fails says so and leaves the preview usable',
+        () async {
+      final failing = FakeCaptureSession(
+        failOnFlip: const CaptureException(
+          'The camera could not be switched.',
+        ),
+      );
+      final switching = CaptureController(
+        session: failing,
+        repository: repository,
+      );
+      addTearDown(switching.dispose);
+
+      await failing.open();
+      switching.stage = CaptureStage.ready;
+
+      await switching.flipLens();
+
+      expect(switching.error, 'The camera could not be switched.');
+      expect(switching.isSwitchingLens, isFalse);
+      expect(
+        switching.isPreviewReady,
+        isTrue,
+        reason: 'a failed switch must not leave the screen permanently blank',
+      );
+      expect(switching.lens, LensDirection.back);
+    });
+
+    test('the lens cannot be changed in the middle of a take', () async {
+      await becomeReady();
+      await controller.startTake();
+
+      expect(controller.canFlipLens, isFalse);
+
+      await controller.flipLens();
+
+      expect(
+        session.calls.contains('flip'),
+        isFalse,
+        reason: 'no camera platform can swap sensors without ending the file',
+      );
+      expect(controller.lens, LensDirection.back);
     });
 
     test('one camera means nothing to flip to', () async {
@@ -297,6 +397,162 @@ void main() {
             'be told where it is',
       );
       expect(controller.stage, CaptureStage.ready);
+    });
+  });
+
+  group('the first permission grant', () {
+    /// Replays the sequence a real first grant goes through: the prompt goes
+    /// up, the system dialog backgrounds the app, the player taps Allow, the
+    /// app resumes, and only then does the request complete.
+    ///
+    /// This is the sequence that produced "the camera is not available" over
+    /// a black preview. The resume used to find `access` still pending —
+    /// because the request had not returned yet — go and check permissions
+    /// itself, and open the camera; then the original request returned and
+    /// opened it a second time. Each open releases the camera before
+    /// claiming it, so the second tore down what the first had just built.
+    Future<CaptureController> grantMidPrompt(
+      FakeCaptureSession session, {
+      required CaptureAccess verdict,
+    }) async {
+      late CaptureController controller;
+      final promptAnswered = Completer<CaptureAccess>();
+
+      controller = CaptureController(
+        session: session,
+        repository: repository,
+        probeAccess: ({required bool prompt}) {
+          if (!prompt) return Future.value(verdict);
+          return promptAnswered.future;
+        },
+      );
+
+      final opening = controller.open();
+
+      // The system dialog is up, and the app is backgrounded behind it.
+      await controller.handleLifecycle(AppLifecycleState.paused);
+      await controller.handleLifecycle(AppLifecycleState.resumed);
+
+      promptAnswered.complete(verdict);
+      await opening;
+      await pumpEventQueue();
+
+      return controller;
+    }
+
+    test('opens the camera exactly once', () async {
+      final session = FakeCaptureSession(
+        openDelay: const Duration(milliseconds: 10),
+      );
+
+      final controller = await grantMidPrompt(
+        session,
+        verdict: CaptureAccess.granted,
+      );
+      addTearDown(controller.dispose);
+
+      expect(
+        session.calls.where((call) => call == 'open').length,
+        1,
+        reason: 'two opens leave the second disposing the first camera',
+      );
+    });
+
+    test('ends up ready, with a live preview and no error', () async {
+      final session = FakeCaptureSession();
+
+      final controller = await grantMidPrompt(
+        session,
+        verdict: CaptureAccess.granted,
+      );
+      addTearDown(controller.dispose);
+
+      expect(controller.stage, CaptureStage.ready);
+      expect(controller.isPreviewReady, isTrue);
+      expect(controller.error, isNull);
+      expect(session.disposed, isFalse);
+    });
+
+    test('the dialog backgrounding the app does not release the camera',
+        () async {
+      final session = FakeCaptureSession();
+
+      final controller = await grantMidPrompt(
+        session,
+        verdict: CaptureAccess.granted,
+      );
+      addTearDown(controller.dispose);
+
+      expect(
+        session.calls.where((call) => call == 'dispose'),
+        isEmpty,
+        reason: 'the dialog sits on top of our own screen; it is not a trip '
+            'away from it',
+      );
+    });
+
+    test('a refusal still lands on the permission notice', () async {
+      final session = FakeCaptureSession();
+
+      final controller = await grantMidPrompt(
+        session,
+        verdict: CaptureAccess.denied,
+      );
+      addTearDown(controller.dispose);
+
+      expect(controller.stage, CaptureStage.unavailable);
+      expect(controller.access, CaptureAccess.denied);
+      expect(session.calls.contains('open'), isFalse);
+    });
+
+    test('a permanent refusal routes to system settings', () async {
+      final session = FakeCaptureSession();
+
+      final controller = await grantMidPrompt(
+        session,
+        verdict: CaptureAccess.blocked,
+      );
+      addTearDown(controller.dispose);
+
+      expect(controller.stage, CaptureStage.unavailable);
+      expect(
+        controller.access,
+        CaptureAccess.blocked,
+        reason: 'on iOS the system prompt never comes back, so Open Settings '
+            'is the only way out',
+      );
+    });
+  });
+
+  group('re-acquiring the camera', () {
+    test('two resumes at once do not stand up two cameras', () async {
+      final session = FakeCaptureSession(
+        openDelay: const Duration(milliseconds: 10),
+      );
+      final resuming = CaptureController(
+        session: session,
+        repository: repository,
+        probeAccess: ({required bool prompt}) async => CaptureAccess.granted,
+      );
+      addTearDown(resuming.dispose);
+
+      resuming.access = CaptureAccess.granted;
+
+      await Future.wait([
+        resuming.handleLifecycle(AppLifecycleState.resumed),
+        resuming.handleLifecycle(AppLifecycleState.resumed),
+      ]);
+
+      expect(session.calls.where((call) => call == 'open').length, 1);
+      expect(resuming.isPreviewReady, isTrue);
+    });
+
+    test('a resume with the camera already up does nothing', () async {
+      await becomeReady();
+
+      await controller.handleLifecycle(AppLifecycleState.resumed);
+
+      expect(session.calls, ['open']);
     });
   });
 

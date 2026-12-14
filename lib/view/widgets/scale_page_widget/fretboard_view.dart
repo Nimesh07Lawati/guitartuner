@@ -43,6 +43,14 @@ class FretboardView extends StatefulWidget {
 
   final ValueChanged<FretNote?> onNoteTap;
 
+  /// Identifies the painted neck itself.
+  ///
+  /// The zoom controls sit over the neck and bring their own painted layers,
+  /// so "the CustomPaint inside the fretboard" is no longer a single thing.
+  /// A test that wants the neck's size or position has to be able to say so
+  /// unambiguously.
+  static const Key neckKey = Key('fretboard-neck');
+
   const FretboardView({
     super.key,
     required this.fretboard,
@@ -59,24 +67,52 @@ class FretboardView extends StatefulWidget {
   State<FretboardView> createState() => _FretboardViewState();
 }
 
-class _FretboardViewState extends State<FretboardView> {
-  final ScrollController _scroll = ScrollController();
+class _FretboardViewState extends State<FretboardView>
+    with SingleTickerProviderStateMixin {
+  /// Whole neck in the viewport. There is nothing to slide at this zoom,
+  /// which is the point of it being the opening state.
+  static const double minZoom = 1.0;
 
-  /// Whether the neck has been positioned once. Until it has, moving it is a
-  /// jump rather than a slide.
-  bool _settled = false;
+  /// Four frets where fifteen were. Past this the dots are larger than the
+  /// gaps and the neck stops reading as a neck.
+  static const double maxZoom = 4.0;
+
+  /// What one press of the zoom buttons is worth. Roughly two frets at a
+  /// time from the fitted view, which is a step you can follow by eye.
+  static const double _zoomStep = 1.6;
+
+  /// 1.0 is the whole neck; 2.0 shows half of it at twice the size.
+  double _zoom = minZoom;
+
+  /// How far the neck is slid to the left, in painted pixels. Always zero
+  /// at [minZoom], because then there is no neck off screen to slide to.
+  double _offsetX = 0;
+
+  Size _viewport = Size.zero;
+
+  /// Animates [_offsetX] when the neck is moved for the player rather than
+  /// by them — picking a position that sits elsewhere should glide, not jump.
+  late final AnimationController _slide = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 320),
+  );
+  Animation<double>? _slideTween;
+
+  // Where the pinch began, so the neck can be zoomed about the fingers
+  // rather than about the middle of the screen.
+  double _zoomAtGestureStart = minZoom;
+  double _anchorInNeckUnits = 0;
 
   @override
   void initState() {
     super.initState();
+    _slide.addListener(_followSlide);
+  }
 
-    // The opening position does not start at the nut — the first shape of C
-    // major sits at the 8th fret — so without this the screen opens on a
-    // stretch of empty neck with the selected shape off to the right.
-    final shape = widget.shape;
-    if (shape != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollTo(shape));
-    }
+  void _followSlide() {
+    final tween = _slideTween;
+    if (tween == null) return;
+    setState(() => _offsetX = tween.value);
   }
 
   @override
@@ -84,7 +120,9 @@ class _FretboardViewState extends State<FretboardView> {
     super.didUpdateWidget(oldWidget);
 
     // Choosing a position that sits at the 10th fret is useless if the view
-    // is still showing the 1st, so the neck follows the selection.
+    // is showing the 1st — but only when zoomed in far enough that the 10th
+    // is off screen. At the fitted zoom the whole neck is already in front
+    // of the player and moving it would be motion for its own sake.
     //
     // Compared by where the shape sits rather than by its number: switching
     // from C major to A minor pentatonic leaves you on shape 1 both times,
@@ -99,78 +137,163 @@ class _FretboardViewState extends State<FretboardView> {
             shape.minFret != previous.minFret);
 
     if (moved) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollTo(shape));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _focusOn(shape);
+      });
     }
-  }
-
-  void _scrollTo(ScaleShape shape) {
-    if (!_scroll.hasClients) return;
-
-    final geometry = _geometryFor(_scroll.position.viewportDimension, 0);
-    // A fret of lead-in, so the shape does not start flush against the edge.
-    final target = geometry.fretLineX(shape.minFret) - geometry.fretWidth;
-
-    final clamped = target.clamp(0.0, _scroll.position.maxScrollExtent);
-
-    // The first positioning is a jump: animating it would show the player a
-    // neck sliding away from them before they have touched anything.
-    if (_settled) {
-      _scroll.animateTo(
-        clamped,
-        duration: const Duration(milliseconds: 320),
-        curve: Curves.easeOutCubic,
-      );
-    } else {
-      _scroll.jumpTo(clamped);
-      _settled = true;
-    }
-  }
-
-  FretboardGeometry _geometryFor(double viewportWidth, double height) {
-    return FretboardGeometry(
-      fretCount: widget.fretboard.fretCount,
-      stringCount: widget.fretboard.stringCount,
-      boardHeight: (height - FretboardGeometry.fretNumberStrip).clamp(
-        80.0,
-        double.infinity,
-      ),
-    );
   }
 
   @override
   void dispose() {
-    _scroll.dispose();
+    _slide.dispose();
     super.dispose();
+  }
+
+  FretboardGeometry _geometryFor(Size viewport, double zoom) {
+    return FretboardGeometry(
+      fretCount: widget.fretboard.fretCount,
+      stringCount: widget.fretboard.stringCount,
+      boardHeight: (viewport.height - FretboardGeometry.fretNumberStrip).clamp(
+        80.0,
+        double.infinity,
+      ),
+      // The whole point: at zoom 1 the painted neck is exactly as wide as
+      // the space it has, so it fits without scrolling.
+      fretWidth:
+          FretboardGeometry.fretWidthToFill(
+            viewport.width,
+            widget.fretboard.fretCount,
+          ) *
+          zoom,
+    );
+  }
+
+  /// How far the neck can be slid before its last fret reaches the edge.
+  double _maxOffset(double zoom) {
+    final painted = _geometryFor(_viewport, zoom).width;
+    final slack = painted - _viewport.width;
+    return slack > 0 ? slack : 0;
+  }
+
+  void _applyView(double zoom, double offset) {
+    final next = zoom.clamp(minZoom, maxZoom);
+    setState(() {
+      _zoom = next;
+      _offsetX = offset.clamp(0.0, _maxOffset(next));
+    });
+  }
+
+  void _onScaleStart(ScaleStartDetails details) {
+    _slide.stop();
+    _zoomAtGestureStart = _zoom;
+
+    // The point of the neck under the fingers, expressed independently of
+    // the current zoom, so it can be kept under them as the zoom changes.
+    _anchorInNeckUnits = (_offsetX + details.localFocalPoint.dx) / _zoom;
+  }
+
+  /// Handles the pinch and the one-finger drag together.
+  ///
+  /// Both arrive through the same recogniser, which is why there is no
+  /// scroll view here any more: a horizontal scroll view and a pinch
+  /// recogniser fight over the same pointers, and the loser is whichever the
+  /// gesture arena happens to resolve against.
+  void _onScaleUpdate(ScaleUpdateDetails details) {
+    final zoom = (_zoomAtGestureStart * details.scale).clamp(minZoom, maxZoom);
+    _applyView(zoom, _anchorInNeckUnits * zoom - details.localFocalPoint.dx);
+  }
+
+  void _zoomBy(double factor) {
+    // Zoomed about the middle of the view, since a button press has no focal
+    // point of its own.
+    final centre = _viewport.width / 2;
+    final anchor = (_offsetX + centre) / _zoom;
+    final zoom = (_zoom * factor).clamp(minZoom, maxZoom);
+    _applyView(zoom, anchor * zoom - centre);
+  }
+
+  void _fitWholeNeck() => _applyView(minZoom, 0);
+
+  void _focusOn(ScaleShape shape) {
+    final ceiling = _maxOffset(_zoom);
+    if (ceiling <= 0) return;
+
+    final geometry = _geometryFor(_viewport, _zoom);
+    final middle =
+        (geometry.noteX(shape.minFret) + geometry.noteX(shape.maxFret)) / 2;
+    final target = (middle - _viewport.width / 2).clamp(0.0, ceiling);
+
+    if ((target - _offsetX).abs() < 1) return;
+
+    _slideTween = Tween<double>(begin: _offsetX, end: target).animate(
+      CurvedAnimation(parent: _slide, curve: Curves.easeOutCubic),
+    );
+    _slide
+      ..value = 0
+      ..forward();
   }
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final geometry = _geometryFor(
-          constraints.maxWidth,
-          constraints.maxHeight,
-        );
+        final viewport = Size(constraints.maxWidth, constraints.maxHeight);
 
-        return SingleChildScrollView(
-          controller: _scroll,
-          scrollDirection: Axis.horizontal,
-          physics: const BouncingScrollPhysics(),
+        if (viewport != _viewport) {
+          _viewport = viewport;
+          // Re-clamped on a rotation or a resize, or the neck can be left
+          // slid further than there is now neck to slide.
+          _offsetX = _offsetX.clamp(0.0, _maxOffset(_zoom));
+        }
+
+        final geometry = _geometryFor(viewport, _zoom);
+
+        return ClipRect(
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTapUp: (details) => _handleTap(geometry, details.localPosition),
-            child: CustomPaint(
-              size: Size(geometry.width, geometry.height),
-              painter: _FretboardPainter(
-                geometry: geometry,
-                fretboard: widget.fretboard,
-                scale: widget.scale,
-                notes: widget.notes,
-                shape: widget.shape,
-                selectedDegrees: widget.selectedDegrees,
-                labelStyle: widget.labelStyle,
-                selectedNote: widget.selectedNote,
-              ),
+            onScaleStart: _onScaleStart,
+            onScaleUpdate: _onScaleUpdate,
+            // Taps arrive in viewport coordinates; the neck's own coordinates
+            // are those plus however far it has been slid.
+            onTapUp: (details) => _handleTap(
+              geometry,
+              details.localPosition.translate(_offsetX, 0),
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Positioned(
+                  left: -_offsetX,
+                  top: 0,
+                  width: geometry.width,
+                  height: geometry.height,
+                  child: CustomPaint(
+                    key: FretboardView.neckKey,
+                    size: Size(geometry.width, geometry.height),
+                    painter: _FretboardPainter(
+                      geometry: geometry,
+                      fretboard: widget.fretboard,
+                      scale: widget.scale,
+                      notes: widget.notes,
+                      shape: widget.shape,
+                      selectedDegrees: widget.selectedDegrees,
+                      labelStyle: widget.labelStyle,
+                      selectedNote: widget.selectedNote,
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 4,
+                  top: 2,
+                  child: _ZoomControls(
+                    zoom: _zoom,
+                    canZoomIn: _zoom < maxZoom,
+                    onZoomIn: () => _zoomBy(_zoomStep),
+                    onZoomOut: () => _zoomBy(1 / _zoomStep),
+                    onFit: _fitWholeNeck,
+                  ),
+                ),
+              ],
             ),
           ),
         );
@@ -203,6 +326,109 @@ class _FretboardViewState extends State<FretboardView> {
         degree: degree,
         name: widget.scale.noteAt(degree),
       ),
+    );
+  }
+}
+
+/// Zoom buttons over the corner of the neck.
+///
+/// Pinch does the same job, but nothing on screen advertises that it can be
+/// pinched — and the whole-neck view is small enough that wanting a closer
+/// look is the common case, not the rare one. Sits at the top right, over
+/// the high strings at the far end of the neck, which is the emptiest corner
+/// of a scale diagram.
+class _ZoomControls extends StatelessWidget {
+  const _ZoomControls({
+    required this.zoom,
+    required this.canZoomIn,
+    required this.onZoomIn,
+    required this.onZoomOut,
+    required this.onFit,
+  });
+
+  final double zoom;
+  final bool canZoomIn;
+  final VoidCallback onZoomIn;
+  final VoidCallback onZoomOut;
+  final VoidCallback onFit;
+
+  @override
+  Widget build(BuildContext context) {
+    final isFitted = zoom <= _FretboardViewState.minZoom;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      decoration: BoxDecoration(
+        // Translucent rather than solid, so the frets it covers are still
+        // readable underneath it.
+        color: Colors.black.withValues(alpha: 0.42),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Collapsing back to the whole neck is one press, not a pinch
+          // carefully unwound.
+          if (!isFitted)
+            _Button(
+              icon: Icons.fit_screen_outlined,
+              tooltip: 'Fit the whole neck',
+              onPressed: onFit,
+            ),
+          _Button(
+            icon: Icons.remove,
+            tooltip: 'Zoom out',
+            onPressed: isFitted ? null : onZoomOut,
+          ),
+          SizedBox(
+            width: 30,
+            child: Text(
+              // One decimal place, so a press of the button visibly does
+              // something even at the shallow end.
+              '${zoom.toStringAsFixed(1)}×',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.75),
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          _Button(
+            icon: Icons.add,
+            tooltip: 'Zoom in',
+            onPressed: canZoomIn ? onZoomIn : null,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Button extends StatelessWidget {
+  const _Button({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      onPressed: onPressed,
+      icon: Icon(icon),
+      tooltip: tooltip,
+      iconSize: 16,
+      padding: EdgeInsets.zero,
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints(minWidth: 30, minHeight: 28),
+      color: const Color(0xFFF27121),
+      disabledColor: Colors.white.withValues(alpha: 0.25),
     );
   }
 }
@@ -353,6 +579,8 @@ class _FretboardPainter extends CustomPainter {
   /// some strings are labelled and others blank is hard to orient on — and in
   /// an alternate tuning, knowing which string is which is most of the point.
   void _paintOpenStrings(Canvas canvas) {
+    if (!geometry.hasRoomForLabels) return;
+
     final labels = fretboard.openStringLabels(scale);
 
     for (var string = 0; string < geometry.stringCount; string++) {
@@ -479,6 +707,12 @@ class _FretboardPainter extends CustomPainter {
     Color colour,
     FontWeight weight,
   ) {
+    // Nothing is written inside a dot too small to hold it. At the
+    // whole-neck zoom the degree colours carry the shape — which is what
+    // that view is for — and a tap still names any note in the status bar,
+    // so no information is actually out of reach.
+    if (!geometry.hasRoomForLabels) return;
+
     final text = labelStyle == FretLabel.note
         ? note.name.text
         : scale.labelAt(note.degree);

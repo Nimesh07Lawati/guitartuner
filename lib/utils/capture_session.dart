@@ -168,6 +168,10 @@ class CameraCaptureSession implements CaptureSession {
   /// speaker and this is the microphone that picks it up along with the
   /// guitar.
   Future<void> _attach(CameraDescription description) async {
+    // Released first, for the reason spelled out on [flip]: two initialized
+    // controllers contend for the camera and the second gets no frames.
+    await _detachCurrent();
+
     final controller = CameraController(
       description,
       _quality.preset,
@@ -197,7 +201,6 @@ class CameraCaptureSession implements CaptureSession {
       );
     }
 
-    await _detachCurrent();
     _controller = controller;
 
     _wasRecording = false;
@@ -227,6 +230,16 @@ class CameraCaptureSession implements CaptureSession {
     );
   }
 
+  /// Swaps lenses on the controller that is already open.
+  ///
+  /// Deliberately `setDescription` rather than building a second
+  /// [CameraController]: that is the plugin's own switch path, and it closes
+  /// the platform camera before opening the other lens. Standing up a new
+  /// controller while the old one is still initialized leaves two capture
+  /// sessions contending for the same hardware, and the newcomer comes up
+  /// with no frames — a black preview, which is exactly what this used to
+  /// do. Reusing the controller also keeps the preview's reference, and this
+  /// class's value listener, valid across the switch.
   @override
   Future<void> flip() async {
     if (isRecording) {
@@ -235,15 +248,32 @@ class CameraCaptureSession implements CaptureSession {
       );
     }
 
-    final current = lens;
+    final controller = _requireController('switch cameras');
+    final previous = controller.description;
+
     final next = _cameras.firstWhere(
-      (camera) => _directionOf(camera) != current,
+      (camera) => _directionOf(camera) != _directionOf(previous),
       orElse: () => throw const CaptureException(
         'This device has only one camera.',
       ),
     );
 
-    await _attach(next);
+    try {
+      await controller.setDescription(next);
+    } on Object catch (error) {
+      // The platform camera is torn down before the new lens opens, so a
+      // failure here leaves nothing running. Put the old lens back rather
+      // than strand the screen on a camera that is gone.
+      try {
+        await controller.setDescription(previous);
+      } on Object {
+        // Nothing left to restore to; the screen will report it.
+      }
+      throw CaptureException(
+        'The camera could not be switched.',
+        cause: error,
+      );
+    }
   }
 
   @override
